@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -15,6 +16,18 @@ var (
 	ErrRoleNotFound = errors.New("role not found")
 )
 
+type UserListFilter struct {
+	Search string
+	Status string
+	Role   string
+}
+
+type OverviewMetrics struct {
+	TotalUsers     int64
+	ActiveUsers    int64
+	ActiveSessions int64
+}
+
 type UserRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*models.User, error)
 	FindByEmail(ctx context.Context, email string) (*models.User, error)
@@ -23,6 +36,8 @@ type UserRepository interface {
 	GetRoleByName(ctx context.Context, name string) (*models.Role, error)
 	GetUserPermissions(ctx context.Context, roleID uuid.UUID) ([]string, error)
 	List(ctx context.Context, limit, offset int) ([]models.User, int64, error)
+	ListFiltered(ctx context.Context, limit, offset int, filter UserListFilter) ([]models.User, int64, error)
+	GetOverviewMetrics(ctx context.Context) (*OverviewMetrics, error)
 	Transaction(ctx context.Context, fn func(txRepo UserRepository) error) error
 }
 
@@ -96,6 +111,10 @@ func (r *GormUserRepository) GetUserPermissions(ctx context.Context, roleID uuid
 }
 
 func (r *GormUserRepository) List(ctx context.Context, limit, offset int) ([]models.User, int64, error) {
+	return r.ListFiltered(ctx, limit, offset, UserListFilter{})
+}
+
+func (r *GormUserRepository) ListFiltered(ctx context.Context, limit, offset int, filter UserListFilter) ([]models.User, int64, error) {
 	var users []models.User
 	var total int64
 
@@ -110,16 +129,47 @@ func (r *GormUserRepository) List(ctx context.Context, limit, offset int) ([]mod
 	}
 
 	tx := r.db.WithContext(ctx).Model(&models.User{})
+
+	if q := strings.ToLower(strings.TrimSpace(filter.Search)); q != "" {
+		like := "%" + q + "%"
+		tx = tx.Where("LOWER(users.name) LIKE ? OR LOWER(users.email) LIKE ?", like, like)
+	}
+	if st := strings.ToLower(strings.TrimSpace(filter.Status)); st != "" {
+		tx = tx.Where("LOWER(users.status) = ?", st)
+	}
+	if rl := strings.ToLower(strings.TrimSpace(filter.Role)); rl != "" {
+		tx = tx.Joins("JOIN roles ON roles.id = users.role_id").Where("LOWER(roles.name) = ?", rl)
+	}
+
 	if err := tx.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	err := tx.Preload("Role").Limit(limit).Offset(offset).Order("created_at DESC").Find(&users).Error
+	err := tx.Preload("Role").Limit(limit).Offset(offset).Order("users.created_at DESC").Find(&users).Error
 	if err != nil {
 		return nil, 0, err
 	}
 
 	return users, total, nil
+}
+
+func (r *GormUserRepository) GetOverviewMetrics(ctx context.Context) (*OverviewMetrics, error) {
+	var metrics OverviewMetrics
+
+	// GORM Model(&models.User{}) automatically excludes soft-deleted users (deleted_at IS NULL)
+	if err := r.db.WithContext(ctx).Model(&models.User{}).Count(&metrics.TotalUsers).Error; err != nil {
+		return nil, err
+	}
+	if err := r.db.WithContext(ctx).Model(&models.User{}).Where("status = ?", models.UserStatusActive).Count(&metrics.ActiveUsers).Error; err != nil {
+		return nil, err
+	}
+	if err := r.db.WithContext(ctx).Model(&models.AuthSession{}).
+		Where("revoked_at IS NULL AND expires_at > ?", time.Now().UTC()).
+		Count(&metrics.ActiveSessions).Error; err != nil {
+		return nil, err
+	}
+
+	return &metrics, nil
 }
 
 func (r *GormUserRepository) Transaction(ctx context.Context, fn func(txRepo UserRepository) error) error {

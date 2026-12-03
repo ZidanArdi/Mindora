@@ -61,6 +61,8 @@ var UserPermissions = []string{
 
 // AdminPermissions defines permissions assigned to the 'admin' role.
 var AdminPermissions = []string{
+	"profile.read",
+	"profile.update",
 	"users.create",
 	"users.read",
 	"users.update",
@@ -168,7 +170,7 @@ func SeedRBAC(ctx context.Context, db *gorm.DB) error {
 			}
 		}
 
-		log.Println("RBAC seeder completed successfully: 2 roles, 13 permissions, 13 assignments verified.")
+		log.Printf("RBAC seeder completed successfully: %d roles, %d permissions, %d assignments verified.", len(roles), len(AllSystemPermissions), len(rolePerms))
 		return nil
 	})
 }

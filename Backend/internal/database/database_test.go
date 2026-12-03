@@ -74,12 +74,12 @@ func TestSeederIdempotencyAndCount(t *testing.T) {
 		t.Errorf("expected user role to have 6 permissions, got %d", len(userRole.Permissions))
 	}
 
-	// Verify Admin role has 7 permissions
+	// Verify Admin role has 9 permissions (includes own profile.read & profile.update)
 	var adminRole models.Role
 	if err := db.DB.Preload("Permissions").Where("name = ?", "admin").First(&adminRole).Error; err != nil {
 		t.Fatalf("failed to load admin role with permissions: %v", err)
 	}
-	if len(adminRole.Permissions) != 7 {
-		t.Errorf("expected admin role to have 7 permissions, got %d", len(adminRole.Permissions))
+	if len(adminRole.Permissions) != 9 {
+		t.Errorf("expected admin role to have 9 permissions, got %d", len(adminRole.Permissions))
 	}
 }
