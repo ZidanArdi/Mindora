@@ -1,9 +1,12 @@
 package routes
 
 import (
+	"context"
+	"log"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 	"mindora/backend/internal/config"
 	"mindora/backend/internal/database"
 	"mindora/backend/internal/handlers"
@@ -115,6 +118,30 @@ func SetupRoutes(app *fiber.App, db *database.Database, cfg *config.Config) {
 	predictionService := services.NewPredictionService(predictionRepo, studyRepo, lifestyleRepo)
 	analyticsService := services.NewAnalyticsService(studyRepo, focusRepo, taskRepo, lifestyleRepo, predictionRepo)
 	recService := services.NewRecommendationService(recRepo, taskRepo, studyRepo, focusRepo, lifestyleRepo, predictionRepo, userRepo)
+
+	// Connect Activity -> Prediction -> Recommendation pipeline
+	evaluateRecs := func(ctx context.Context, userID uuid.UUID) {
+		if _, _, err := recService.GetRecommendations(ctx, userID, true); err != nil {
+			log.Printf("[WARN] recommendation auto-evaluation failed for user=%s: %v", userID, err)
+		}
+	}
+	predictionService.SetPostPredictHook(evaluateRecs)
+	lifestyleService.SetPostSaveHook(func(ctx context.Context, userID uuid.UUID, recordDate string) {
+		dateCopy := recordDate
+		if _, err := predictionService.Predict(ctx, userID, services.PredictionRequest{Date: &dateCopy}); err != nil {
+			log.Printf("[WARN] prediction auto-update after lifestyle save failed for user=%s: %v", userID, err)
+			evaluateRecs(ctx, userID)
+		}
+	})
+	studyService.SetPostFinishHook(func(ctx context.Context, userID uuid.UUID) {
+		if _, err := predictionService.Predict(ctx, userID, services.PredictionRequest{}); err != nil {
+			log.Printf("[WARN] prediction auto-update after study finish failed for user=%s: %v", userID, err)
+			evaluateRecs(ctx, userID)
+		}
+	})
+	focusService.SetPostFinishHook(evaluateRecs)
+	taskService.SetPostChangeHook(evaluateRecs)
+
 	groqClient := groq.NewClient(cfg.Groq.APIKey, cfg.Groq.Model, cfg.Groq.BaseURL, cfg.Groq.Timeout)
 	aiService := services.NewAIService(groqClient, taskRepo, studyRepo, focusRepo, lifestyleRepo, predictionRepo, recRepo)
 

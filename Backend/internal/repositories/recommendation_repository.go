@@ -14,8 +14,19 @@ var (
 	ErrRecommendationNotFound = errors.New("recommendation not found or unauthorized")
 )
 
+type RecommendationSummary struct {
+	ActiveCount      int64 `json:"active_count"`
+	CompletedCount   int64 `json:"completed_count"`
+	DismissedCount   int64 `json:"dismissed_count"`
+	ExpiredCount     int64 `json:"expired_count"`
+	InvalidatedCount int64 `json:"invalidated_count"`
+	TotalCount       int64 `json:"total_count"`
+}
+
 type RecommendationRepository interface {
 	FindActive(ctx context.Context, userID uuid.UUID, now time.Time) ([]models.Recommendation, error)
+	FindHistory(ctx context.Context, userID uuid.UUID, limit int) ([]models.Recommendation, error)
+	GetSummaryCounts(ctx context.Context, userID uuid.UUID, now time.Time) (*RecommendationSummary, error)
 	FindByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*models.Recommendation, error)
 	UpsertPending(ctx context.Context, rec *models.Recommendation) error
 	UpdateStatus(ctx context.Context, id uuid.UUID, userID uuid.UUID, status string, dismissedUntil *time.Time) (*models.Recommendation, error)
@@ -42,6 +53,66 @@ func (r *recommendationRepository) FindActive(ctx context.Context, userID uuid.U
 		Order(orderClause).
 		Find(&recs).Error
 	return recs, err
+}
+
+func (r *recommendationRepository) FindHistory(ctx context.Context, userID uuid.UUID, limit int) ([]models.Recommendation, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	var recs []models.Recommendation
+	err := r.db.WithContext(ctx).
+		Where("user_id = ? AND status IN ?", userID, []string{
+			models.RecStatusCompleted,
+			models.RecStatusDismissed,
+			models.RecStatusExpired,
+			models.RecStatusInvalidated,
+		}).
+		Order("updated_at DESC, created_at DESC").
+		Limit(limit).
+		Find(&recs).Error
+	return recs, err
+}
+
+func (r *recommendationRepository) GetSummaryCounts(ctx context.Context, userID uuid.UUID, now time.Time) (*RecommendationSummary, error) {
+	type statusCount struct {
+		Status string
+		Count  int64
+	}
+	var rows []statusCount
+	err := r.db.WithContext(ctx).
+		Model(&models.Recommendation{}).
+		Select("status, COUNT(*) as count").
+		Where("user_id = ?", userID).
+		Group("status").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	summary := &RecommendationSummary{}
+	for _, row := range rows {
+		switch row.Status {
+		case models.RecStatusCompleted:
+			summary.CompletedCount = row.Count
+		case models.RecStatusDismissed:
+			summary.DismissedCount = row.Count
+		case models.RecStatusExpired:
+			summary.ExpiredCount = row.Count
+		case models.RecStatusInvalidated:
+			summary.InvalidatedCount = row.Count
+		}
+		summary.TotalCount += row.Count
+	}
+
+	var activeCount int64
+	if err := r.db.WithContext(ctx).
+		Model(&models.Recommendation{}).
+		Where("user_id = ? AND status = ? AND valid_until > ?", userID, models.RecStatusPending, now).
+		Count(&activeCount).Error; err != nil {
+		return nil, err
+	}
+	summary.ActiveCount = activeCount
+	return summary, nil
 }
 
 func (r *recommendationRepository) FindByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*models.Recommendation, error) {

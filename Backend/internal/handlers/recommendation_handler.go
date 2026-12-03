@@ -44,7 +44,7 @@ func (h *RecommendationHandler) GetRecommendations(c *fiber.Ctx) error {
 	evaluateParam := strings.ToLower(c.Query("evaluate", "false"))
 	evaluate := evaluateParam == "true" || evaluateParam == "1"
 
-	items, tier, err := h.recService.GetRecommendations(c.Context(), userID, evaluate)
+	overview, err := h.recService.GetRecommendationsOverview(c.Context(), userID, evaluate)
 	if err != nil {
 		log.Printf("[ERROR] Failed to fetch recommendations for user %s: %v", userID, err)
 		return c.Status(fiber.StatusInternalServerError).JSON(response.Response{
@@ -53,18 +53,17 @@ func (h *RecommendationHandler) GetRecommendations(c *fiber.Ctx) error {
 		})
 	}
 
-	if items == nil {
-		items = []models.Recommendation{}
-	}
-
 	return c.Status(fiber.StatusOK).JSON(response.Response{
 		Success: true,
 		Message: "Recommendations retrieved successfully",
 		Data: fiber.Map{
-			"items":          items,
-			"total":          len(items),
-			"user_data_tier": tier,
-			"generated_at":   time.Now().UTC().Format(time.RFC3339),
+			"items":             overview.Items,
+			"history":           overview.History,
+			"summary":           overview.Summary,
+			"total":             overview.Total,
+			"user_data_tier":    overview.UserDataTier,
+			"latest_prediction": overview.LatestPrediction,
+			"generated_at":      time.Now().UTC().Format(time.RFC3339),
 		},
 	})
 }

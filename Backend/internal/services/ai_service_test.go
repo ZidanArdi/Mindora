@@ -196,6 +196,12 @@ type mockAIRecRepo struct{}
 func (m *mockAIRecRepo) FindActive(ctx context.Context, userID uuid.UUID, now time.Time) ([]models.Recommendation, error) {
 	return nil, nil
 }
+func (m *mockAIRecRepo) FindHistory(ctx context.Context, userID uuid.UUID, limit int) ([]models.Recommendation, error) {
+	return nil, nil
+}
+func (m *mockAIRecRepo) GetSummaryCounts(ctx context.Context, userID uuid.UUID, now time.Time) (*repositories.RecommendationSummary, error) {
+	return &repositories.RecommendationSummary{}, nil
+}
 func (m *mockAIRecRepo) FindByID(ctx context.Context, id, userID uuid.UUID) (*models.Recommendation, error) {
 	return nil, nil
 }

@@ -33,23 +33,23 @@ const (
 	DescPersonalized = "This estimate is calculated using your recorded study duration, sleep, phone usage, and stress level."
 
 	// Model Weights & Preprocessing Parameters (Fitted strictly on 70% training split of dataset)
-	ModelIntercept = 50.23716964285723
+	ModelIntercept = models.ModelIntercept
 
-	StudyHoursMean  = 5.247772321428595
-	StudyHoursScale = 2.7395364656044996
-	StudyHoursCoef  = 11.789324586911583
+	StudyHoursMean  = models.StudyHoursMean
+	StudyHoursScale = models.StudyHoursScale
+	StudyHoursCoef  = models.StudyHoursCoef
 
-	SleepHoursMean  = 6.536850892857139
-	SleepHoursScale = 2.0372977820552127
-	SleepHoursCoef  = 5.497139844559539
+	SleepHoursMean  = models.SleepHoursMean
+	SleepHoursScale = models.SleepHoursScale
+	SleepHoursCoef  = models.SleepHoursCoef
 
-	PhoneHoursMean  = 6.245928571428571
-	PhoneHoursScale = 3.3099733887425202
-	PhoneHoursCoef  = -5.37446525483219
+	PhoneHoursMean  = models.PhoneHoursMean
+	PhoneHoursScale = models.PhoneHoursScale
+	PhoneHoursCoef  = models.PhoneHoursCoef
 
-	StressLevelMean  = 5.469821428571429
-	StressLevelScale = 2.8705057985555413
-	StressLevelCoef  = -3.0970200605794975
+	StressLevelMean  = models.StressLevelMean
+	StressLevelScale = models.StressLevelScale
+	StressLevelCoef  = models.StressLevelCoef
 )
 
 // PredictionRequest represents client input for generating a productivity prediction.
@@ -79,21 +79,24 @@ type PredictionResponse struct {
 	StateDescription   string                 `json:"state_description"`
 	IsBaseline         bool                   `json:"is_baseline"`
 	UnrecordedFeatures []string               `json:"unrecorded_features"`
-	FeaturesSnapshot   map[string]interface{} `json:"features_snapshot"`
-	Disclaimer         string                 `json:"disclaimer"`
-	CreatedAt          time.Time              `json:"created_at"`
+	FeaturesSnapshot   map[string]interface{}      `json:"features_snapshot"`
+	Interpretation     *models.ScoreInterpretation `json:"interpretation,omitempty"`
+	Disclaimer         string                      `json:"disclaimer"`
+	CreatedAt          time.Time                   `json:"created_at"`
 }
 
 type PredictionService interface {
 	Predict(ctx context.Context, userID uuid.UUID, req PredictionRequest) (*PredictionResponse, error)
 	GetHistory(ctx context.Context, userID uuid.UUID, page, limit int) ([]models.ProductivityPrediction, int64, error)
 	GetByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*models.ProductivityPrediction, error)
+	SetPostPredictHook(fn func(ctx context.Context, userID uuid.UUID))
 }
 
 type predictionService struct {
-	predictionRepo repositories.PredictionRepository
-	studyRepo      repositories.StudyRepository
-	lifestyleRepo  repositories.LifestyleRepository
+	predictionRepo  repositories.PredictionRepository
+	studyRepo       repositories.StudyRepository
+	lifestyleRepo   repositories.LifestyleRepository
+	postPredictHook func(ctx context.Context, userID uuid.UUID)
 }
 
 func NewPredictionService(
@@ -106,6 +109,10 @@ func NewPredictionService(
 		studyRepo:      studyRepo,
 		lifestyleRepo:  lifestyleRepo,
 	}
+}
+
+func (s *predictionService) SetPostPredictHook(fn func(ctx context.Context, userID uuid.UUID)) {
+	s.postPredictHook = fn
 }
 
 // parseTimezone parses timezone name or falls back to UTC.
@@ -348,6 +355,18 @@ func (s *predictionService) Predict(ctx context.Context, userID uuid.UUID, req P
 
 	snapshotJSON, _ := json.Marshal(featuresSnapshot)
 
+	interpretation := models.BuildScoreInterpretation(
+		predictedScore,
+		studyHoursSupplied,
+		sleepHoursSupplied,
+		phoneHoursSupplied,
+		float64(stressLevelSupplied),
+		studyImputed,
+		sleepImputed,
+		phoneImputed,
+		stressImputed,
+	)
+
 	// 5. Persist Prediction Record
 	predictionModel := &models.ProductivityPrediction{
 		ID:                 uuid.New(),
@@ -366,10 +385,15 @@ func (s *predictionService) Predict(ctx context.Context, userID uuid.UUID, req P
 		StateDescription:   stateDesc,
 		IsBaseline:         isBaseline,
 		UnrecordedFeatures: unrecordedFeatures,
+		Interpretation:     interpretation,
 	}
 
 	if err := s.predictionRepo.Create(ctx, predictionModel); err != nil {
 		return nil, err
+	}
+
+	if s.postPredictHook != nil {
+		s.postPredictHook(ctx, userID)
 	}
 
 	return &PredictionResponse{
@@ -388,6 +412,7 @@ func (s *predictionService) Predict(ctx context.Context, userID uuid.UUID, req P
 		IsBaseline:         isBaseline,
 		UnrecordedFeatures: unrecordedFeatures,
 		FeaturesSnapshot:   featuresSnapshot,
+		Interpretation:     interpretation,
 		Disclaimer:         ModelDisclaimerText,
 		CreatedAt:          predictionModel.CreatedAt,
 	}, nil

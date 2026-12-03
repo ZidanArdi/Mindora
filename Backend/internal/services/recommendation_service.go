@@ -13,8 +13,18 @@ import (
 	"mindora/backend/internal/repositories"
 )
 
+type RecommendationOverview struct {
+	Items            []models.Recommendation             `json:"items"`
+	History          []models.Recommendation             `json:"history"`
+	Summary          *repositories.RecommendationSummary `json:"summary"`
+	Total            int                                 `json:"total"`
+	UserDataTier     string                              `json:"user_data_tier"`
+	LatestPrediction *models.ProductivityPrediction      `json:"latest_prediction,omitempty"`
+}
+
 type RecommendationService interface {
 	GetRecommendations(ctx context.Context, userID uuid.UUID, evaluate bool) ([]models.Recommendation, string, error)
+	GetRecommendationsOverview(ctx context.Context, userID uuid.UUID, evaluate bool) (*RecommendationOverview, error)
 	UpdateStatus(ctx context.Context, id uuid.UUID, userID uuid.UUID, status string) (*models.Recommendation, error)
 }
 
@@ -49,17 +59,25 @@ func NewRecommendationService(
 }
 
 func (s *recommendationService) GetRecommendations(ctx context.Context, userID uuid.UUID, evaluate bool) ([]models.Recommendation, string, error) {
+	overview, err := s.GetRecommendationsOverview(ctx, userID, evaluate)
+	if err != nil {
+		return nil, "", err
+	}
+	return overview.Items, overview.UserDataTier, nil
+}
+
+func (s *recommendationService) GetRecommendationsOverview(ctx context.Context, userID uuid.UUID, evaluate bool) (*RecommendationOverview, error) {
 	now := time.Now().UTC()
 
 	// 1. Expire past valid recommendations
 	if err := s.recRepo.ExpirePastValid(ctx, userID, now); err != nil {
-		return nil, "", fmt.Errorf("failed to clean expired recommendations: %w", err)
+		return nil, fmt.Errorf("failed to clean expired recommendations: %w", err)
 	}
 
 	// 2. Query user metadata for tier resolution
 	user, err := s.userRepo.FindByID(ctx, userID)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to fetch user context: %w", err)
+		return nil, fmt.Errorf("failed to fetch user context: %w", err)
 	}
 
 	userCreatedAt := user.CreatedAt
@@ -70,25 +88,23 @@ func (s *recommendationService) GetRecommendations(ctx context.Context, userID u
 	// 3. Resolve user data tier
 	tier, err := s.resolveUserDataTier(ctx, userID, userCreatedAt, now)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to resolve user tier: %w", err)
+		return nil, fmt.Errorf("failed to resolve user tier: %w", err)
 	}
 
-	// 4. If evaluate is requested, execute deterministic rule evaluation pipeline
+	// 4. If evaluate is requested, execute rule evaluation pipeline
 	if evaluate {
 		if err := s.evaluateRules(ctx, userID, userCreatedAt, tier, now); err != nil {
-			return nil, "", fmt.Errorf("failed to evaluate recommendation rules: %w", err)
+			return nil, fmt.Errorf("failed to evaluate recommendation rules: %w", err)
 		}
 	}
 
 	// 5. Query active recommendations (status = 'pending' AND valid_until > now)
 	activeRecs, err := s.recRepo.FindActive(ctx, userID, now)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to retrieve active recommendations: %w", err)
+		return nil, fmt.Errorf("failed to retrieve active recommendations: %w", err)
 	}
 
-	// 6. Real-time task verification for REC-TASK-001:
-	// Verify that overdue high-priority tasks still exist in real-time.
-	// If the user already completed or rescheduled them, invalidate on the fly.
+	// 6. Real-time task verification for REC-TASK-001
 	var verifiedRecs []models.Recommendation
 	for _, rec := range activeRecs {
 		if rec.RuleID == "REC-TASK-001" {
@@ -101,12 +117,38 @@ func (s *recommendationService) GetRecommendations(ctx context.Context, userID u
 		verifiedRecs = append(verifiedRecs, rec)
 	}
 
-	// 7. Enforce cognitive load cap: at most 3 active recommendations
+	// 7. Enforce cognitive load cap: at most 3 active recommendations shown at once
 	if len(verifiedRecs) > 3 {
 		verifiedRecs = verifiedRecs[:3]
 	}
+	if verifiedRecs == nil {
+		verifiedRecs = []models.Recommendation{}
+	}
 
-	return verifiedRecs, tier, nil
+	// 8. Query persisted recommendation history & summary counts strictly for this user
+	historyRecs, err := s.recRepo.FindHistory(ctx, userID, 30)
+	if err != nil {
+		return nil, fmt.Errorf("failed to retrieve recommendation history: %w", err)
+	}
+	if historyRecs == nil {
+		historyRecs = []models.Recommendation{}
+	}
+
+	summary, err := s.recRepo.GetSummaryCounts(ctx, userID, now)
+	if err != nil {
+		return nil, fmt.Errorf("failed to retrieve recommendation summary: %w", err)
+	}
+
+	latestPred, _ := s.predictionRepo.FindLatest(ctx, userID)
+
+	return &RecommendationOverview{
+		Items:            verifiedRecs,
+		History:          historyRecs,
+		Summary:          summary,
+		Total:            len(verifiedRecs),
+		UserDataTier:     tier,
+		LatestPrediction: latestPred,
+	}, nil
 }
 
 func (s *recommendationService) UpdateStatus(ctx context.Context, id uuid.UUID, userID uuid.UUID, status string) (*models.Recommendation, error) {
@@ -133,11 +175,9 @@ func (s *recommendationService) UpdateStatus(ctx context.Context, id uuid.UUID, 
 func (s *recommendationService) resolveUserDataTier(ctx context.Context, userID uuid.UUID, userCreatedAt, now time.Time) (string, error) {
 	accountAgeDays := int(math.Floor(now.Sub(userCreatedAt).Hours() / 24.0))
 
-	// Rolling 7-day window
 	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	sevenDaysAgo := todayStart.AddDate(0, 0, -6)
 
-	// Check completed study sessions past 7 days (duration >= 600s)
 	studySessions, err := s.studyRepo.FindCompletedSessions(ctx, userID, sevenDaysAgo, now)
 	if err != nil {
 		return "", err
@@ -155,7 +195,6 @@ func (s *recommendationService) resolveUserDataTier(ctx context.Context, userID 
 	}
 	activeStudyDaysPast7 := len(activeStudyDates)
 
-	// Check lifestyle records past 7 days
 	lifestyleRecords, err := s.lifestyleRepo.FindByDateRange(ctx, userID, sevenDaysAgo, now)
 	if err != nil {
 		return "", err
@@ -167,14 +206,11 @@ func (s *recommendationService) resolveUserDataTier(ctx context.Context, userID 
 		}
 	}
 
-	// Check today's focus intervals
 	focusIntervals, err := s.focusRepo.FindCompletedIntervals(ctx, userID, todayStart, now)
 	if err == nil && len(focusIntervals) > 0 {
 		hasActivityToday = true
 	}
 
-	// Check Tier 4: Longitudinal Trajectory
-	// AccountAge >= 14d AND N_hist(PersonalizedPredictions past 14d) >= 3
 	fourteenDaysAgo := todayStart.AddDate(0, 0, -14)
 	yesterdayEnd := todayStart.Add(-time.Nanosecond)
 	predictionHistory, _, predErr := s.predictionRepo.FindHistory(ctx, userID, 30, 0)
@@ -183,7 +219,6 @@ func (s *recommendationService) resolveUserDataTier(ctx context.Context, userID 
 		distinctPersonalizedDates := make(map[string]struct{})
 		for _, pred := range predictionHistory {
 			if pred.PredictionDate.After(fourteenDaysAgo.AddDate(0, 0, -1)) && pred.PredictionDate.Before(yesterdayEnd.Add(time.Second)) {
-				// Must satisfy personalization criteria
 				if !pred.IsBaseline && len(pred.UnrecordedFeatures) == 0 {
 					dateKey := pred.PredictionDate.Format("2006-01-02")
 					distinctPersonalizedDates[dateKey] = struct{}{}
@@ -197,17 +232,14 @@ func (s *recommendationService) resolveUserDataTier(ctx context.Context, userID 
 		return "longitudinal", nil
 	}
 
-	// Check Tier 3: Habit Calibrated
 	if activeStudyDaysPast7 >= 4 || recordedLifestyleDaysPast7 >= 4 {
 		return "calibrated", nil
 	}
 
-	// Check Tier 2: Nascent / Intraday Active
 	if hasActivityToday || (activeStudyDaysPast7 >= 1 && activeStudyDaysPast7 < 4) {
 		return "nascent", nil
 	}
 
-	// Tier 1: Cold Start / Inactive Fallback
 	if accountAgeDays <= 2 {
 		return "cold_start", nil
 	}
@@ -215,58 +247,59 @@ func (s *recommendationService) resolveUserDataTier(ctx context.Context, userID 
 }
 
 // =========================================================================
-// Deterministic Rule Evaluation Pipeline
+// Rule Evaluation Pipeline
 // =========================================================================
 
 func (s *recommendationService) evaluateRules(ctx context.Context, userID uuid.UUID, userCreatedAt time.Time, tier string, now time.Time) error {
 	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	todayEnd := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 999999999, time.UTC)
 
-	// -------------------------------------------------------------------------
-	// Rule 1: REC-TASK-001 — Overdue High-Priority Academic Deadlines
-	// -------------------------------------------------------------------------
+	// Rule 1: REC-TASK-001 — Overdue High-Priority Deadlines
 	if err := s.evaluateRecTask001(ctx, userID, now); err != nil {
 		return err
 	}
 
-	// -------------------------------------------------------------------------
 	// Rule 2: REC-SLEEP-001 — Multi-Day Sleep Deficit (< 6.0h over >= 3 recorded days)
-	// Permitted scope: Tier 3 & Tier 4 (suppressed in Tier 1 and Tier 2)
-	// -------------------------------------------------------------------------
 	if tier == "calibrated" || tier == "longitudinal" {
 		if err := s.evaluateRecSleep001(ctx, userID, todayStart, todayEnd, now); err != nil {
 			return err
 		}
 	}
 
-	// -------------------------------------------------------------------------
-	// Rule 3: REC-COLD-001 — Cold-Start Habit Calibration Prompt
-	// Permitted scope: Tier 1A, Tier 2, Tier 3 (when habits missing)
-	// -------------------------------------------------------------------------
-	if tier == "cold_start" || tier == "nascent" || tier == "calibrated" {
+	// Rule 3: REC-COLD-001 — Daily Habit Calibration Prompt (active when today's habits are unrecorded or latest prediction is baseline)
+	if tier == "cold_start" || tier == "nascent" || tier == "calibrated" || tier == "dormant" {
 		if err := s.evaluateRecCold001(ctx, userID, todayStart, todayEnd, now); err != nil {
 			return err
 		}
 	}
 
-	// -------------------------------------------------------------------------
-	// Rule 4: REC-BREAK-001 — Focus-to-Break Ratio Imbalance in Pomodoro Timer
-	// Permitted scope: Tier 2, Tier 3, Tier 4
-	// -------------------------------------------------------------------------
+	// Rule 4: REC-BREAK-001 — Focus-to-Break Ratio Imbalance
 	if tier == "nascent" || tier == "calibrated" || tier == "longitudinal" {
 		if err := s.evaluateRecBreak001(ctx, userID, todayStart, todayEnd, now); err != nil {
 			return err
 		}
 	}
 
-	// -------------------------------------------------------------------------
 	// Rule 5: REC-STUDY-001 — Study Consistency & Habit Cadence
-	// Permitted scope: Tier 3, Tier 4 (Account age >= 7d)
-	// -------------------------------------------------------------------------
 	if tier == "calibrated" || tier == "longitudinal" {
 		if err := s.evaluateRecStudy001(ctx, userID, userCreatedAt, todayStart, todayEnd, now); err != nil {
 			return err
 		}
+	}
+
+	// Rule 6: REC-SCORE-001 — Productivity Score Driver Intervention (linked to actual latest ML prediction)
+	if err := s.evaluateRecScore001(ctx, userID, todayStart, todayEnd, now); err != nil {
+		return err
+	}
+
+	// Rule 7: REC-PHONE-001 — High Smartphone Screen Time (>= 5.0h across recorded days in past 7d)
+	if err := s.evaluateRecPhone001(ctx, userID, todayStart, todayEnd, now); err != nil {
+		return err
+	}
+
+	// Rule 8: REC-STRESS-001 — Elevated Self-Reported Stress (>= 7/10 in recent lifestyle log)
+	if err := s.evaluateRecStress001(ctx, userID, todayStart, todayEnd, now); err != nil {
+		return err
 	}
 
 	return nil
@@ -278,14 +311,12 @@ func (s *recommendationService) evaluateRules(ctx context.Context, userID uuid.U
 func (s *recommendationService) evaluateRecTask001(ctx context.Context, userID uuid.UUID, now time.Time) error {
 	ruleID := "REC-TASK-001"
 
-	// Check dismissal cooldown
 	if dismissed, err := s.recRepo.FindDismissedRecent(ctx, userID, ruleID, now); err != nil {
 		return err
 	} else if dismissed != nil {
 		return nil
 	}
 
-	// Query pending/in_progress high-priority tasks
 	tasks, _, err := s.taskRepo.FindAll(ctx, userID, repositories.TaskFilter{
 		Priority: models.TaskPriorityHigh,
 		Limit:    100,
@@ -302,12 +333,10 @@ func (s *recommendationService) evaluateRecTask001(ctx context.Context, userID u
 		}
 	}
 
-	// If no overdue high-priority tasks, invalidate any pending REC-TASK-001
 	if len(overdueTasks) == 0 {
 		return s.recRepo.InvalidatePendingByRule(ctx, userID, ruleID)
 	}
 
-	// Select the most urgent task (oldest deadline)
 	topTask := overdueTasks[0]
 	for _, t := range overdueTasks {
 		if t.Deadline.Before(*topTask.Deadline) {
@@ -317,39 +346,35 @@ func (s *recommendationService) evaluateRecTask001(ctx context.Context, userID u
 
 	evalKey := fmt.Sprintf("REC-TASK-001:%s:%s", userID.String(), topTask.ID.String())
 
-	// Check period completion suppression
 	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
 		return err
 	} else if completed != nil {
 		return nil
 	}
 
-	deadlineFormatted := topTask.Deadline.UTC().Format("Jan 02, 2006 15:04 MST")
-	deadlineRFC3339 := topTask.Deadline.UTC().Format(time.RFC3339)
+	deadlineFormatted := topTask.Deadline.In(time.FixedZone("WIB", 7*3600)).Format("02 Jan 2006, 15:04 WIB")
 
 	evidenceMap := map[string]interface{}{
-		"overdue_high_priority_count": len(overdueTasks),
-		"top_task_id":                 topTask.ID.String(),
-		"top_task_title":              topTask.Title,
-		"top_task_category":           topTask.Category,
-		"deadline_utc":                deadlineRFC3339,
-		"data_provenance":             "tasks",
+		"jumlah_tugas_terlewat": len(overdueTasks),
+		"tugas_paling_mendesak": topTask.Title,
+		"kategori_tugas":        topTask.Category,
+		"tenggat_waktu":         deadlineFormatted,
 	}
 	evidenceBytes, _ := json.Marshal(evidenceMap)
 
 	actionRoute := "/tasks"
-	actionLabel := "Review Tasks"
+	actionLabel := "Tinjau Tugas"
 	validUntil := now.Add(24 * time.Hour)
 
 	rec := &models.Recommendation{
 		ID:                    uuid.New(),
 		UserID:                userID,
 		RuleID:                ruleID,
-		Category:              "Task Prioritization",
+		Category:              "Tugas & Tenggat",
 		Priority:              models.RecPriorityCritical,
-		Title:                 "Action Required: Overdue High-Priority Tasks",
-		Message:               fmt.Sprintf("You have %d overdue high-priority task(s), including '%s' (Due: %s).", len(overdueTasks), topTask.Title, deadlineFormatted),
-		Explanation:           "Overdue high-priority deliverables generate persistent background task anxiety. Completing or rescheduling the most urgent item clears working memory for ongoing study.",
+		Title:                 "Segera Selesaikan Tugas Prioritas Tinggi yang Terlewat",
+		Message:               fmt.Sprintf("Anda memiliki %d tugas prioritas tinggi yang melewati tenggat, termasuk \"%s\" (Tenggat: %s).", len(overdueTasks), topTask.Title, deadlineFormatted),
+		Explanation:           "Tugas mendesak yang menumpuk mudah memicu beban pikiran saat belajar materi lain. Menyelesaikan atau menjadwalkan ulang tugas paling mendesak membantu fokus Anda kembali tenang.",
 		Evidence:              models.JSONB(evidenceBytes),
 		ActionRoute:           &actionRoute,
 		ActionLabel:           &actionLabel,
@@ -388,14 +413,12 @@ func (s *recommendationService) hasOverdueHighPriorityTasks(ctx context.Context,
 func (s *recommendationService) evaluateRecSleep001(ctx context.Context, userID uuid.UUID, todayStart, todayEnd, now time.Time) error {
 	ruleID := "REC-SLEEP-001"
 
-	// Check dismissal cooldown
 	if dismissed, err := s.recRepo.FindDismissedRecent(ctx, userID, ruleID, now); err != nil {
 		return err
 	} else if dismissed != nil {
 		return nil
 	}
 
-	// 7-day window: [today - 6d, today]
 	startDate := todayStart.AddDate(0, 0, -6)
 	records, err := s.lifestyleRepo.FindByDateRange(ctx, userID, startDate, todayEnd)
 	if err != nil {
@@ -406,17 +429,12 @@ func (s *recommendationService) evaluateRecSleep001(ctx context.Context, userID 
 	totalSleepHours := 0.0
 
 	for _, r := range records {
-		// Strict SQL NULL vs explicit zero check:
-		// NULL (nil) is strictly excluded from count and sum.
-		// Explicit zero (*r.SleepHours == 0.0) is included.
 		if r.SleepHours != nil {
 			recordedDays++
 			totalSleepHours += *r.SleepHours
 		}
 	}
 
-	// Mathematical trigger condition:
-	// N_sleep >= 3 AND avg_sleep < 6.00
 	if recordedDays < 3 {
 		return s.recRepo.InvalidatePendingByRule(ctx, userID, ruleID)
 	}
@@ -430,7 +448,6 @@ func (s *recommendationService) evaluateRecSleep001(ctx context.Context, userID 
 	dateEndStr := todayStart.Format("2006-01-02")
 	evalKey := fmt.Sprintf("REC-SLEEP-001:%s:%s:%s", userID.String(), dateStartStr, dateEndStr)
 
-	// Check period completion suppression
 	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
 		return err
 	} else if completed != nil {
@@ -438,27 +455,26 @@ func (s *recommendationService) evaluateRecSleep001(ctx context.Context, userID 
 	}
 
 	evidenceMap := map[string]interface{}{
-		"average_recorded_sleep_hours": math.Round(avgSleep*100) / 100,
-		"recorded_sleep_days":          recordedDays,
-		"evaluation_window_days":       7,
-		"wellness_reference_target":    "7.0 to 8.5 hours per night",
-		"data_provenance":              "lifestyle_records",
+		"rata_rata_tidur_jam":    math.Round(avgSleep*100) / 100,
+		"jumlah_hari_tercatat":   recordedDays,
+		"periode_evaluasi_hari":  7,
+		"target_referensi_sehat": "7.0 – 8.5 jam per malam",
 	}
 	evidenceBytes, _ := json.Marshal(evidenceMap)
 
 	actionRoute := "/lifestyle"
-	actionLabel := "Log Lifestyle Habits"
+	actionLabel := "Catat Pola Tidur"
 	validUntil := now.Add(48 * time.Hour)
 
 	rec := &models.Recommendation{
 		ID:                    uuid.New(),
 		UserID:                userID,
 		RuleID:                ruleID,
-		Category:              "Sleep Hygiene & Rest",
+		Category:              "Tidur & Istirahat",
 		Priority:              models.RecPriorityCritical,
-		Title:                 "Average Sleep Below Recommended Target",
-		Message:               fmt.Sprintf("Your recorded sleep averaged %.1f hours over %d days in the past week.", avgSleep, recordedDays),
-		Explanation:           "Sustained sleep duration below 6 hours is associated with decreased working memory capacity, slower problem-solving speed, and heightened task difficulty.",
+		Title:                 "Rata-rata Durasi Tidur Masih di Bawah Kebutuhan Ideal",
+		Message:               fmt.Sprintf("Durasi tidur Anda rata-rata %.1f jam dalam %d hari terakhir yang tercatat.", avgSleep, recordedDays),
+		Explanation:           "Tidur di bawah 6 jam secara berturut-turut menurunkan daya ingat kerja, memperlambat pemahaman materi, dan membuat aktivitas belajar terasa jauh lebih berat.",
 		Evidence:              models.JSONB(evidenceBytes),
 		ActionRoute:           &actionRoute,
 		ActionLabel:           &actionLabel,
@@ -480,43 +496,42 @@ func (s *recommendationService) evaluateRecSleep001(ctx context.Context, userID 
 func (s *recommendationService) evaluateRecCold001(ctx context.Context, userID uuid.UUID, todayStart, todayEnd, now time.Time) error {
 	ruleID := "REC-COLD-001"
 
-	// Check dismissal cooldown
 	if dismissed, err := s.recRepo.FindDismissedRecent(ctx, userID, ruleID, now); err != nil {
 		return err
 	} else if dismissed != nil {
 		return nil
 	}
 
-	// Query today's lifestyle record
 	todayLifestyle, err := s.lifestyleRepo.FindByDate(ctx, userID, todayStart)
 	if err != nil && !errorsIsLifestyleNotFound(err) {
 		return err
 	}
 
-	// Query latest prediction
 	latestPred, err := s.predictionRepo.FindLatest(ctx, userID)
 	if err != nil {
 		return err
 	}
 
-	// Determine unrecorded features for today
 	var unrecordedFeatures []string
+	var unrecordedLabels []string
 	if todayLifestyle == nil {
 		unrecordedFeatures = []string{"sleep_hours", "phone_usage_hours", "stress_level"}
+		unrecordedLabels = []string{"durasi tidur", "waktu layar ponsel", "tingkat stres"}
 	} else {
 		if todayLifestyle.SleepHours == nil {
 			unrecordedFeatures = append(unrecordedFeatures, "sleep_hours")
+			unrecordedLabels = append(unrecordedLabels, "durasi tidur")
 		}
 		if todayLifestyle.PhoneUsageHours == nil {
 			unrecordedFeatures = append(unrecordedFeatures, "phone_usage_hours")
+			unrecordedLabels = append(unrecordedLabels, "waktu layar ponsel")
 		}
 		if todayLifestyle.StressLevel == nil {
 			unrecordedFeatures = append(unrecordedFeatures, "stress_level")
+			unrecordedLabels = append(unrecordedLabels, "tingkat stres")
 		}
 	}
 
-	// Trigger condition:
-	// Missing daily habit features OR latest prediction is baseline
 	isTriggered := false
 	if len(unrecordedFeatures) > 0 {
 		isTriggered = true
@@ -524,46 +539,43 @@ func (s *recommendationService) evaluateRecCold001(ctx context.Context, userID u
 		isTriggered = true
 	}
 
-	// If all habits are recorded and prediction is calibrated, invalidate pending
 	if !isTriggered {
 		return s.recRepo.InvalidatePendingByRule(ctx, userID, ruleID)
 	}
 
-	evalKey := fmt.Sprintf("REC-COLD-001:%s:calibration", userID.String())
+	todayStr := todayStart.Format("2006-01-02")
+	evalKey := fmt.Sprintf("REC-COLD-001:%s:%s:calibration", userID.String(), todayStr)
 
-	// Check period completion suppression
 	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
 		return err
 	} else if completed != nil {
 		return nil
 	}
 
-	unrecordedFormatted := "daily habits (sleep, screen time, stress)"
-	if len(unrecordedFeatures) > 0 {
-		unrecordedFormatted = strings.Join(unrecordedFeatures, ", ")
+	unrecordedFormatted := "kebiasaan harian (tidur, waktu layar ponsel, tingkat stres)"
+	if len(unrecordedLabels) > 0 {
+		unrecordedFormatted = strings.Join(unrecordedLabels, ", ")
 	}
 
 	evidenceMap := map[string]interface{}{
-		"prediction_state":    "baseline",
-		"unrecorded_features": unrecordedFeatures,
-		"action_route":        "/lifestyle",
-		"data_provenance":     "productivity_predictions, lifestyle_records",
+		"data_belum_tercatat": unrecordedLabels,
+		"tanggal_evaluasi":    todayStr,
 	}
 	evidenceBytes, _ := json.Marshal(evidenceMap)
 
 	actionRoute := "/lifestyle"
-	actionLabel := "Calibrate Habits"
+	actionLabel := "Lengkapi Kebiasaan"
 	validUntil := now.Add(48 * time.Hour)
 
 	rec := &models.Recommendation{
 		ID:                    uuid.New(),
 		UserID:                userID,
 		RuleID:                ruleID,
-		Category:              "Lifestyle Balance",
+		Category:              "Gaya Hidup",
 		Priority:              models.RecPriorityMedium,
-		Title:                 "Calibrate Your Productivity Baseline",
-		Message:               fmt.Sprintf("Your productivity estimate is currently using reference defaults because %s have not been recorded today.", unrecordedFormatted),
-		Explanation:           "Mindora uses your verified study time, sleep, screen time, and stress levels to produce personalized productivity scores and recommendations. Logging your habits unlocks calibrated guidance.",
+		Title:                 "Lengkapi Catatan Kebiasaan Hari Ini",
+		Message:               fmt.Sprintf("Catatan %s hari ini belum lengkap sehingga estimasi skor produktivitas masih memakai nilai acuan.", unrecordedFormatted),
+		Explanation:           "Dengan mencatat durasi tidur, waktu layar ponsel, dan tingkat stres setiap hari, Mindora dapat menghitung estimasi produktivitas yang lebih akurat dan memberi saran yang benar-benar sesuai kondisi Anda.",
 		Evidence:              models.JSONB(evidenceBytes),
 		ActionRoute:           &actionRoute,
 		ActionLabel:           &actionLabel,
@@ -589,14 +601,12 @@ func errorsIsLifestyleNotFound(err error) bool {
 func (s *recommendationService) evaluateRecBreak001(ctx context.Context, userID uuid.UUID, todayStart, todayEnd, now time.Time) error {
 	ruleID := "REC-BREAK-001"
 
-	// Check dismissal cooldown
 	if dismissed, err := s.recRepo.FindDismissedRecent(ctx, userID, ruleID, now); err != nil {
 		return err
 	} else if dismissed != nil {
 		return nil
 	}
 
-	// Operates exclusively on Pomodoro intervals logged in focus_sessions
 	dailyStats, err := s.focusRepo.GetDailyStatistics(ctx, userID, todayStart, todayEnd)
 	if err != nil {
 		return err
@@ -605,8 +615,6 @@ func (s *recommendationService) evaluateRecBreak001(ctx context.Context, userID 
 	focusMinutes := dailyStats.CompletedFocusMinutes
 	breakMinutes := dailyStats.CompletedBreakMinutes
 
-	// Mathematical trigger condition:
-	// CompletedFocusMinutes >= 100 AND CompletedBreakMinutes < 10
 	if focusMinutes < 100 || breakMinutes >= 10 {
 		return s.recRepo.InvalidatePendingByRule(ctx, userID, ruleID)
 	}
@@ -614,7 +622,6 @@ func (s *recommendationService) evaluateRecBreak001(ctx context.Context, userID 
 	dateStr := todayStart.Format("2006-01-02")
 	evalKey := fmt.Sprintf("REC-BREAK-001:%s:%s", userID.String(), dateStr)
 
-	// Check period completion suppression
 	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
 		return err
 	} else if completed != nil {
@@ -627,27 +634,26 @@ func (s *recommendationService) evaluateRecBreak001(ctx context.Context, userID 
 	}
 
 	evidenceMap := map[string]interface{}{
-		"today_completed_focus_minutes": focusMinutes,
-		"today_completed_break_minutes": breakMinutes,
-		"derived_break_ratio_pct":       breakRatioPct,
-		"product_heuristic_threshold":   "At least 10 minutes of break per 100 minutes of focus (1:10 ratio)",
-		"data_provenance":               "focus_sessions",
+		"durasi_fokus_hari_ini_menit":     focusMinutes,
+		"durasi_istirahat_hari_ini_menit": breakMinutes,
+		"rasio_istirahat_persen":          breakRatioPct,
+		"saran_minimal_jeda":              "Minimal 10 menit istirahat per 100 menit fokus",
 	}
 	evidenceBytes, _ := json.Marshal(evidenceMap)
 
 	actionRoute := "/focus"
-	actionLabel := "Take a Break"
+	actionLabel := "Ambil Jeda Istirahat"
 	validUntil := todayEnd
 
 	rec := &models.Recommendation{
 		ID:                    uuid.New(),
 		UserID:                userID,
 		RuleID:                ruleID,
-		Category:              "Break Management & Recovery",
+		Category:              "Jeda & Pemulihan",
 		Priority:              models.RecPriorityMedium,
-		Title:                 "Rest Interval Recommended for Timer Sessions",
-		Message:               fmt.Sprintf("You have recorded %d minutes of focus intervals today with only %d minutes of logged break intervals.", focusMinutes, breakMinutes),
-		Explanation:           "Structured interval pacing methods (such as the 25:5 Pomodoro technique) incorporate short recovery periods to sustain task vigilance and prevent mental exhaustion.",
+		Title:                 "Sisipkan Jeda Istirahat di Antara Sesi Fokus",
+		Message:               fmt.Sprintf("Hari ini Anda sudah fokus selama %d menit, namun waktu istirahat yang tercatat baru %d menit.", focusMinutes, breakMinutes),
+		Explanation:           "Memberi jeda singkat (seperti pola 25 menit fokus dan 5 menit istirahat) menjaga ketajaman perhatian dan mencegah kelelahan mental saat belajar berjam-jam.",
 		Evidence:              models.JSONB(evidenceBytes),
 		ActionRoute:           &actionRoute,
 		ActionLabel:           &actionLabel,
@@ -669,20 +675,17 @@ func (s *recommendationService) evaluateRecBreak001(ctx context.Context, userID 
 func (s *recommendationService) evaluateRecStudy001(ctx context.Context, userID uuid.UUID, userCreatedAt, todayStart, todayEnd, now time.Time) error {
 	ruleID := "REC-STUDY-001"
 
-	// Check dismissal cooldown
 	if dismissed, err := s.recRepo.FindDismissedRecent(ctx, userID, ruleID, now); err != nil {
 		return err
 	} else if dismissed != nil {
 		return nil
 	}
 
-	// Suppression condition: AccountAgeDays >= 7
 	accountAgeDays := int(math.Floor(now.Sub(userCreatedAt).Hours() / 24.0))
 	if accountAgeDays < 7 {
 		return s.recRepo.InvalidatePendingByRule(ctx, userID, ruleID)
 	}
 
-	// Rolling 7-day study history: study_sessions (status = 'completed', duration >= 600s)
 	sevenDaysAgo := todayStart.AddDate(0, 0, -6)
 	studySessions, err := s.studyRepo.FindCompletedSessions(ctx, userID, sevenDaysAgo, todayEnd)
 	if err != nil {
@@ -697,10 +700,8 @@ func (s *recommendationService) evaluateRecStudy001(ctx context.Context, userID 
 	}
 	activeStudyDays := len(activeDates)
 
-	// Pending study tasks count
 	tasks, _, err := s.taskRepo.FindAll(ctx, userID, repositories.TaskFilter{
-		Category: "Study",
-		Limit:    100,
+		Limit: 100,
 	})
 	if err != nil {
 		return err
@@ -708,18 +709,19 @@ func (s *recommendationService) evaluateRecStudy001(ctx context.Context, userID 
 
 	pendingStudyTasks := 0
 	for _, t := range tasks {
-		if t.Status == models.TaskStatusPending || t.Status == models.TaskStatusInProgress {
+		isAcademic := strings.EqualFold(t.Category, "Study") ||
+			strings.EqualFold(t.Category, "Academic") ||
+			strings.EqualFold(t.Category, "Belajar") ||
+			strings.EqualFold(t.Category, "Project")
+		if isAcademic && (t.Status == models.TaskStatusPending || t.Status == models.TaskStatusInProgress) {
 			pendingStudyTasks++
 		}
 	}
 
-	// Mathematical trigger condition:
-	// ActiveStudyDays(D-6..D) <= 2 AND PendingStudyTasks >= 1
 	if activeStudyDays > 2 || pendingStudyTasks < 1 {
 		return s.recRepo.InvalidatePendingByRule(ctx, userID, ruleID)
 	}
 
-	// Supplementary context: focus intervals count
 	focusIntervals, _ := s.focusRepo.FindCompletedIntervals(ctx, userID, sevenDaysAgo, todayEnd)
 	focusCount := len(focusIntervals)
 
@@ -727,7 +729,6 @@ func (s *recommendationService) evaluateRecStudy001(ctx context.Context, userID 
 	dateEndStr := todayStart.Format("2006-01-02")
 	evalKey := fmt.Sprintf("REC-STUDY-001:%s:%s:%s", userID.String(), dateStartStr, dateEndStr)
 
-	// Check period completion suppression
 	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
 		return err
 	} else if completed != nil {
@@ -735,33 +736,317 @@ func (s *recommendationService) evaluateRecStudy001(ctx context.Context, userID 
 	}
 
 	evidenceMap := map[string]interface{}{
-		"observed_study_days":                 activeStudyDays,
-		"evaluation_window_days":              7,
-		"pending_academic_tasks":              pendingStudyTasks,
-		"supplementary_focus_intervals_count": focusCount,
-		"product_heuristic_threshold":         "At least 3 active study days per week",
-		"data_provenance":                     "study_sessions (primary), tasks (primary), focus_sessions (supplementary)",
+		"hari_belajar_aktif":          activeStudyDays,
+		"periode_evaluasi_hari":       7,
+		"tugas_akademik_belum_selesai": pendingStudyTasks,
+		"jumlah_interval_fokus":       focusCount,
+		"target_konsistensi":          "Minimal 3 hari belajar aktif per minggu",
 	}
 	evidenceBytes, _ := json.Marshal(evidenceMap)
 
 	actionRoute := "/study"
-	actionLabel := "Schedule Study Block"
+	actionLabel := "Mulai Sesi Belajar"
 	validUntil := now.Add(24 * time.Hour)
 
 	rec := &models.Recommendation{
 		ID:                    uuid.New(),
 		UserID:                userID,
 		RuleID:                ruleID,
-		Category:              "Study Consistency",
+		Category:              "Konsistensi Belajar",
 		Priority:              models.RecPriorityHigh,
-		Title:                 "Establish a Consistent Study Schedule",
-		Message:               fmt.Sprintf("You recorded academic study sessions on %d of the past 7 days, while having %d active study task(s) in your queue.", activeStudyDays, pendingStudyTasks),
-		Explanation:           "Educational psychology research demonstrates that distributed practice (spacing study across regular daily sessions) yields greater retention and lower cognitive strain than intermittent cramming.",
+		Title:                 "Bangun Ritme Belajar yang Lebih Konsisten",
+		Message:               fmt.Sprintf("Anda mencatat sesi belajar pada %d dari 7 hari terakhir, sementara masih ada %d tugas akademik yang belum selesai.", activeStudyDays, pendingStudyTasks),
+		Explanation:           "Membagi waktu belajar secara rutin beberapa hari dalam seminggu membantu pemahaman bertahan lebih lama dan mengurangi kelelahan dibanding belajar menumpuk menjelang tenggat.",
 		Evidence:              models.JSONB(evidenceBytes),
 		ActionRoute:           &actionRoute,
 		ActionLabel:           &actionLabel,
 		Status:                models.RecStatusPending,
 		EvaluationPeriodStart: sevenDaysAgo,
+		EvaluationPeriodEnd:   todayEnd,
+		EvaluationKey:         evalKey,
+		ValidUntil:            validUntil,
+		CreatedAt:             now,
+		UpdatedAt:             now,
+	}
+
+	return s.recRepo.UpsertPending(ctx, rec)
+}
+
+// -----------------------------------------------------------------------------
+// Rule 6 Implementation: REC-SCORE-001 (Productivity Score Linked)
+// -----------------------------------------------------------------------------
+func (s *recommendationService) evaluateRecScore001(ctx context.Context, userID uuid.UUID, todayStart, todayEnd, now time.Time) error {
+	ruleID := "REC-SCORE-001"
+
+	if dismissed, err := s.recRepo.FindDismissedRecent(ctx, userID, ruleID, now); err != nil {
+		return err
+	} else if dismissed != nil {
+		return nil
+	}
+
+	latestPred, err := s.predictionRepo.FindLatest(ctx, userID)
+	if err != nil {
+		return err
+	}
+
+	if latestPred == nil || latestPred.PredictedScore >= 65.0 {
+		return s.recRepo.InvalidatePendingByRule(ctx, userID, ruleID)
+	}
+
+	interp := latestPred.Interpretation
+	if interp == nil {
+		sleepVal := models.SleepHoursMean
+		if latestPred.SleepHours != nil {
+			sleepVal = *latestPred.SleepHours
+		}
+		phoneVal := models.PhoneHoursMean
+		if latestPred.PhoneUsageHours != nil {
+			phoneVal = *latestPred.PhoneUsageHours
+		}
+		stressVal := models.StressLevelMean
+		if latestPred.StressLevel != nil {
+			stressVal = float64(*latestPred.StressLevel)
+		}
+		interp = models.BuildScoreInterpretation(
+			latestPred.PredictedScore,
+			latestPred.StudyHours,
+			sleepVal,
+			phoneVal,
+			stressVal,
+			false,
+			latestPred.SleepHours == nil,
+			latestPred.PhoneUsageHours == nil,
+			latestPred.StressLevel == nil,
+		)
+	}
+
+	var negativeLabels []string
+	topRoute := "/analytics"
+	topActionLabel := "Lihat Rincian Skor"
+	for _, f := range interp.ContributingFactors {
+		if f.IsRecorded && f.Direction == "negative" {
+			if len(negativeLabels) == 0 {
+				if f.Feature == "study_hours" {
+					topRoute = "/study"
+					topActionLabel = "Tambah Sesi Belajar"
+				} else {
+					topRoute = "/lifestyle"
+					topActionLabel = "Perbaiki Kebiasaan"
+				}
+			}
+			negativeLabels = append(negativeLabels, fmt.Sprintf("%s (%s)", f.Label, f.ValueDisplay))
+		}
+	}
+
+	predDateStr := latestPred.PredictionDate.Format("2006-01-02")
+	evalKey := fmt.Sprintf("REC-SCORE-001:%s:%s", userID.String(), predDateStr)
+
+	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+		return err
+	} else if completed != nil {
+		return nil
+	}
+
+	priority := models.RecPriorityMedium
+	title := fmt.Sprintf("Tingkatkan Skor Produktivitas Anda (Saat Ini %.1f/100 — %s)", latestPred.PredictedScore, interp.Category)
+	if latestPred.PredictedScore < 50.0 {
+		priority = models.RecPriorityHigh
+		title = fmt.Sprintf("Skor Produktivitas Perlu Perhatian (%.1f/100 — %s)", latestPred.PredictedScore, interp.Category)
+	}
+
+	factorDesc := "pola belajar dan kebiasaan harian yang masih bisa dioptimalkan"
+	if len(negativeLabels) > 0 {
+		factorDesc = strings.Join(negativeLabels, ", ")
+	}
+	suggestionText := ""
+	if len(interp.ActionSuggestions) > 0 {
+		suggestionText = interp.ActionSuggestions[0]
+	}
+
+	evidenceMap := map[string]interface{}{
+		"skor_produktivitas": latestPred.PredictedScore,
+		"kategori_skor":      interp.Category,
+		"tanggal_prediksi":   predDateStr,
+		"faktor_penekan":     negativeLabels,
+	}
+	evidenceBytes, _ := json.Marshal(evidenceMap)
+
+	validUntil := now.Add(48 * time.Hour)
+
+	rec := &models.Recommendation{
+		ID:                    uuid.New(),
+		UserID:                userID,
+		RuleID:                ruleID,
+		Category:              "Skor Produktivitas",
+		Priority:              priority,
+		Title:                 title,
+		Message:               fmt.Sprintf("Berdasarkan prediksi tanggal %s, skor produktivitas Anda berada pada kategori %s karena %s.", predDateStr, interp.Category, factorDesc),
+		Explanation:           fmt.Sprintf("%s %s", interp.CategoryMeaning, suggestionText),
+		Evidence:              models.JSONB(evidenceBytes),
+		ActionRoute:           &topRoute,
+		ActionLabel:           &topActionLabel,
+		Status:                models.RecStatusPending,
+		EvaluationPeriodStart: todayStart,
+		EvaluationPeriodEnd:   todayEnd,
+		EvaluationKey:         evalKey,
+		ValidUntil:            validUntil,
+		CreatedAt:             now,
+		UpdatedAt:             now,
+	}
+
+	return s.recRepo.UpsertPending(ctx, rec)
+}
+
+// -----------------------------------------------------------------------------
+// Rule 7 Implementation: REC-PHONE-001 (Excessive Screen Time)
+// -----------------------------------------------------------------------------
+func (s *recommendationService) evaluateRecPhone001(ctx context.Context, userID uuid.UUID, todayStart, todayEnd, now time.Time) error {
+	ruleID := "REC-PHONE-001"
+
+	if dismissed, err := s.recRepo.FindDismissedRecent(ctx, userID, ruleID, now); err != nil {
+		return err
+	} else if dismissed != nil {
+		return nil
+	}
+
+	startDate := todayStart.AddDate(0, 0, -6)
+	records, err := s.lifestyleRepo.FindByDateRange(ctx, userID, startDate, todayEnd)
+	if err != nil {
+		return err
+	}
+
+	recordedDays := 0
+	totalPhoneHours := 0.0
+	for _, r := range records {
+		if r.PhoneUsageHours != nil {
+			recordedDays++
+			totalPhoneHours += *r.PhoneUsageHours
+		}
+	}
+
+	if recordedDays < 1 {
+		return s.recRepo.InvalidatePendingByRule(ctx, userID, ruleID)
+	}
+
+	avgPhone := totalPhoneHours / float64(recordedDays)
+	if avgPhone < 5.0 {
+		return s.recRepo.InvalidatePendingByRule(ctx, userID, ruleID)
+	}
+
+	dateStartStr := startDate.Format("2006-01-02")
+	dateEndStr := todayStart.Format("2006-01-02")
+	evalKey := fmt.Sprintf("REC-PHONE-001:%s:%s:%s", userID.String(), dateStartStr, dateEndStr)
+
+	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+		return err
+	} else if completed != nil {
+		return nil
+	}
+
+	priority := models.RecPriorityMedium
+	if avgPhone >= 7.0 {
+		priority = models.RecPriorityHigh
+	}
+
+	evidenceMap := map[string]interface{}{
+		"rata_rata_layar_ponsel_jam": math.Round(avgPhone*100) / 100,
+		"jumlah_hari_tercatat":       recordedDays,
+		"ambang_batas_saran":         "Kurang dari 5.0 jam per hari",
+	}
+	evidenceBytes, _ := json.Marshal(evidenceMap)
+
+	actionRoute := "/lifestyle"
+	actionLabel := "Evaluasi Waktu Layar"
+	validUntil := now.Add(48 * time.Hour)
+
+	rec := &models.Recommendation{
+		ID:                    uuid.New(),
+		UserID:                userID,
+		RuleID:                ruleID,
+		Category:              "Gaya Hidup",
+		Priority:              priority,
+		Title:                 "Kurangi Waktu Layar Ponsel agar Fokus Lebih Terjaga",
+		Message:               fmt.Sprintf("Penggunaan ponsel Anda tercatat rata-rata %.1f jam per hari dalam %d hari terakhir.", avgPhone, recordedDays),
+		Explanation:           "Penggunaan ponsel yang tinggi cenderung memecah perhatian saat belajar dan berdampak negatif pada estimasi skor produktivitas. Coba aktifkan mode jangan ganggu selama sesi belajar.",
+		Evidence:              models.JSONB(evidenceBytes),
+		ActionRoute:           &actionRoute,
+		ActionLabel:           &actionLabel,
+		Status:                models.RecStatusPending,
+		EvaluationPeriodStart: startDate,
+		EvaluationPeriodEnd:   todayEnd,
+		EvaluationKey:         evalKey,
+		ValidUntil:            validUntil,
+		CreatedAt:             now,
+		UpdatedAt:             now,
+	}
+
+	return s.recRepo.UpsertPending(ctx, rec)
+}
+
+// -----------------------------------------------------------------------------
+// Rule 8 Implementation: REC-STRESS-001 (Elevated Stress Level)
+// -----------------------------------------------------------------------------
+func (s *recommendationService) evaluateRecStress001(ctx context.Context, userID uuid.UUID, todayStart, todayEnd, now time.Time) error {
+	ruleID := "REC-STRESS-001"
+
+	if dismissed, err := s.recRepo.FindDismissedRecent(ctx, userID, ruleID, now); err != nil {
+		return err
+	} else if dismissed != nil {
+		return nil
+	}
+
+	startDate := todayStart.AddDate(0, 0, -6)
+	records, err := s.lifestyleRepo.FindByDateRange(ctx, userID, startDate, todayEnd)
+	if err != nil {
+		return err
+	}
+
+	var latestStress *int
+	var latestDate time.Time
+	for _, r := range records {
+		if r.StressLevel != nil && (latestStress == nil || r.RecordDate.After(latestDate)) {
+			latestStress = r.StressLevel
+			latestDate = r.RecordDate
+		}
+	}
+
+	if latestStress == nil || *latestStress < 7 {
+		return s.recRepo.InvalidatePendingByRule(ctx, userID, ruleID)
+	}
+
+	dateStr := latestDate.Format("2006-01-02")
+	evalKey := fmt.Sprintf("REC-STRESS-001:%s:%s", userID.String(), dateStr)
+
+	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+		return err
+	} else if completed != nil {
+		return nil
+	}
+
+	evidenceMap := map[string]interface{}{
+		"tingkat_stres_tercatat": fmt.Sprintf("%d / 10", *latestStress),
+		"tanggal_catatan":        dateStr,
+	}
+	evidenceBytes, _ := json.Marshal(evidenceMap)
+
+	actionRoute := "/focus"
+	actionLabel := "Atur Ritme Fokus"
+	validUntil := now.Add(48 * time.Hour)
+
+	rec := &models.Recommendation{
+		ID:                    uuid.New(),
+		UserID:                userID,
+		RuleID:                ruleID,
+		Category:              "Gaya Hidup",
+		Priority:              models.RecPriorityHigh,
+		Title:                 "Jaga Keseimbangan saat Beban Stres Meningkat",
+		Message:               fmt.Sprintf("Tingkat stres terakhir Anda tercatat di angka %d/10 pada tanggal %s.", *latestStress, dateStr),
+		Explanation:           "Stres tinggi membuat konsentrasi lebih cepat terkuras. Memecah tugas menjadi target 25 menit dengan jeda istirahat singkat dapat membantu menurunkan tekanan dan menjaga progres tetap berjalan.",
+		Evidence:              models.JSONB(evidenceBytes),
+		ActionRoute:           &actionRoute,
+		ActionLabel:           &actionLabel,
+		Status:                models.RecStatusPending,
+		EvaluationPeriodStart: startDate,
 		EvaluationPeriodEnd:   todayEnd,
 		EvaluationKey:         evalKey,
 		ValidUntil:            validUntil,

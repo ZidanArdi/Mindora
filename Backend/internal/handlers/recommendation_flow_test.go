@@ -249,7 +249,9 @@ func TestRecommendationFlow_SecurityAndAPI(t *testing.T) {
 	respAfter, _ := app.Test(reqAfter)
 	var jsonRespAfter struct {
 		Data struct {
-			Items []models.Recommendation `json:"items"`
+			Items   []models.Recommendation           `json:"items"`
+			History []models.Recommendation           `json:"history"`
+			Summary *repositories.RecommendationSummary `json:"summary"`
 		} `json:"data"`
 	}
 	_ = json.NewDecoder(respAfter.Body).Decode(&jsonRespAfter)
@@ -257,5 +259,80 @@ func TestRecommendationFlow_SecurityAndAPI(t *testing.T) {
 		if item.ID == recA.ID {
 			t.Errorf("dismissed recommendation must not be returned in active list")
 		}
+	}
+	foundHistoryA := false
+	for _, h := range jsonRespAfter.Data.History {
+		if h.ID == recA.ID && h.Status == models.RecStatusDismissed {
+			foundHistoryA = true
+		}
+	}
+	if !foundHistoryA {
+		t.Errorf("expected dismissed recommendation to persist in Student A's history")
+	}
+
+	// Verify Student B cannot see Student A's recommendation history or summary
+	reqHistB := httptest.NewRequest(http.MethodGet, "/api/v1/recommendations", nil)
+	reqHistB.Header.Set("Authorization", "Bearer "+tokenB)
+	respHistB, _ := app.Test(reqHistB)
+	var jsonRespB struct {
+		Data struct {
+			Items   []models.Recommendation `json:"items"`
+			History []models.Recommendation `json:"history"`
+		} `json:"data"`
+	}
+	_ = json.NewDecoder(respHistB.Body).Decode(&jsonRespB)
+	for _, item := range append(jsonRespB.Data.Items, jsonRespB.Data.History...) {
+		if item.UserID == studentA.ID || item.ID == recA.ID {
+			t.Errorf("SECURITY VIOLATION: Student B received Student A's recommendation")
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Test 6: End-to-end Lifestyle -> Prediction -> Persisted Recommendation Pipeline
+	// -------------------------------------------------------------------------
+	lifestylePayload := map[string]interface{}{
+		"record_date":       now.Format("2006-01-02"),
+		"sleep_hours":       5.0,
+		"phone_usage_hours": 7.5,
+		"stress_level":      8,
+	}
+	lsBytes, _ := json.Marshal(lifestylePayload)
+	lsReq := httptest.NewRequest(http.MethodPost, "/api/v1/lifestyle/record", bytes.NewReader(lsBytes))
+	lsReq.Header.Set("Authorization", "Bearer "+tokenB)
+	lsReq.Header.Set("Content-Type", "application/json")
+	lsResp, err := app.Test(lsReq, 5000)
+	if err != nil || lsResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 OK on lifestyle upsert for Student B, got %d (err=%v)", lsResp.StatusCode, err)
+	}
+
+	// Check predictions now exist for Student B with Interpretation
+	predListReq := httptest.NewRequest(http.MethodGet, "/api/v1/predictions?limit=1", nil)
+	predListReq.Header.Set("Authorization", "Bearer "+tokenB)
+	predListResp, _ := app.Test(predListReq, 5000)
+	if predListResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 OK on predictions list, got %d", predListResp.StatusCode)
+	}
+	var predListEnv struct {
+		Data struct {
+			Items []models.ProductivityPrediction `json:"items"`
+		} `json:"data"`
+	}
+	_ = json.NewDecoder(predListResp.Body).Decode(&predListEnv)
+	if len(predListEnv.Data.Items) == 0 || predListEnv.Data.Items[0].Interpretation == nil {
+		t.Fatalf("expected auto-generated prediction with interpretation for Student B")
+	}
+
+	// Check GET /api/v1/recommendations WITHOUT evaluate=true returns persisted recs for Student B
+	recPersistReq := httptest.NewRequest(http.MethodGet, "/api/v1/recommendations", nil)
+	recPersistReq.Header.Set("Authorization", "Bearer "+tokenB)
+	recPersistResp, _ := app.Test(recPersistReq, 5000)
+	var recPersistEnv struct {
+		Data struct {
+			Items []models.Recommendation `json:"items"`
+		} `json:"data"`
+	}
+	_ = json.NewDecoder(recPersistResp.Body).Decode(&recPersistEnv)
+	if len(recPersistEnv.Data.Items) == 0 {
+		t.Errorf("expected persisted recommendations to be generated automatically after lifestyle save")
 	}
 }

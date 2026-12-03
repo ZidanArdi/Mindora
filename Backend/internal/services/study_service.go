@@ -32,11 +32,13 @@ type StudyService interface {
 	GetActiveSession(ctx context.Context, userID uuid.UUID) (*models.StudySession, error)
 	ListSessions(ctx context.Context, userID uuid.UUID, startDate, endDate *time.Time, page, limit int) ([]models.StudySession, int64, error)
 	GetDailyStats(ctx context.Context, userID uuid.UUID, date time.Time) (*repositories.StudyDailyStats, error)
+	SetPostFinishHook(fn func(ctx context.Context, userID uuid.UUID))
 }
 
 type studyService struct {
-	studyRepo repositories.StudyRepository
-	taskRepo  repositories.TaskRepository
+	studyRepo      repositories.StudyRepository
+	taskRepo       repositories.TaskRepository
+	postFinishHook func(ctx context.Context, userID uuid.UUID)
 }
 
 func NewStudyService(studyRepo repositories.StudyRepository, taskRepo repositories.TaskRepository) StudyService {
@@ -44,6 +46,10 @@ func NewStudyService(studyRepo repositories.StudyRepository, taskRepo repositori
 		studyRepo: studyRepo,
 		taskRepo:  taskRepo,
 	}
+}
+
+func (s *studyService) SetPostFinishHook(fn func(ctx context.Context, userID uuid.UUID)) {
+	s.postFinishHook = fn
 }
 
 func (s *studyService) StartSession(ctx context.Context, userID uuid.UUID, input StartStudyInput) (*models.StudySession, error) {
@@ -152,6 +158,9 @@ func (s *studyService) FinishSession(ctx context.Context, sessionID uuid.UUID, u
 
 	if err := s.studyRepo.UpdateSession(ctx, session); err != nil {
 		return nil, err
+	}
+	if s.postFinishHook != nil {
+		s.postFinishHook(ctx, userID)
 	}
 	return session, nil
 }

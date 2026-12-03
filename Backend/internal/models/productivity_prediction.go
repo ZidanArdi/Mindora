@@ -25,11 +25,12 @@ type ProductivityPrediction struct {
 	CreatedAt        time.Time `gorm:"type:timestamptz;not null" json:"created_at"`
 
 	// Virtual fields (not database columns) populated from FeaturesSnapshot
-	PredictionState    string   `gorm:"-" json:"prediction_state"`
-	StateLabel         string   `gorm:"-" json:"state_label"`
-	StateDescription   string   `gorm:"-" json:"state_description"`
-	IsBaseline         bool     `gorm:"-" json:"is_baseline"`
-	UnrecordedFeatures []string `gorm:"-" json:"unrecorded_features,omitempty"`
+	PredictionState    string               `gorm:"-" json:"prediction_state"`
+	StateLabel         string               `gorm:"-" json:"state_label"`
+	StateDescription   string               `gorm:"-" json:"state_description"`
+	IsBaseline         bool                 `gorm:"-" json:"is_baseline"`
+	UnrecordedFeatures []string             `gorm:"-" json:"unrecorded_features,omitempty"`
+	Interpretation     *ScoreInterpretation `gorm:"-" json:"interpretation,omitempty"`
 
 	User User `gorm:"foreignKey:UserID;references:ID;constraint:OnDelete:CASCADE" json:"-"`
 }
@@ -40,8 +41,8 @@ func (ProductivityPrediction) TableName() string {
 
 // AfterFind unmarshals metadata from FeaturesSnapshot into virtual fields for API consumers.
 func (p *ProductivityPrediction) AfterFind(tx *gorm.DB) error {
+	var snap map[string]interface{}
 	if p.FeaturesSnapshot != "" && p.FeaturesSnapshot != "{}" {
-		var snap map[string]interface{}
 		if err := json.Unmarshal([]byte(p.FeaturesSnapshot), &snap); err == nil {
 			if state, ok := snap["prediction_state"].(string); ok && state != "" {
 				p.PredictionState = state
@@ -81,5 +82,66 @@ func (p *ProductivityPrediction) AfterFind(tx *gorm.DB) error {
 			p.IsBaseline = false
 		}
 	}
+
+	p.Interpretation = p.computeInterpretation(snap)
 	return nil
+}
+
+func (p *ProductivityPrediction) computeInterpretation(snap map[string]interface{}) *ScoreInterpretation {
+	studyVal := p.StudyHours
+	studyImputed := false
+	sleepVal := SleepHoursMean
+	sleepImputed := p.SleepHours == nil
+	if p.SleepHours != nil {
+		sleepVal = *p.SleepHours
+	}
+	phoneVal := PhoneHoursMean
+	phoneImputed := p.PhoneUsageHours == nil
+	if p.PhoneUsageHours != nil {
+		phoneVal = *p.PhoneUsageHours
+	}
+	stressVal := StressLevelMean
+	stressImputed := p.StressLevel == nil
+	if p.StressLevel != nil {
+		stressVal = float64(*p.StressLevel)
+	}
+
+	if snap != nil {
+		if v, ok := snap["study_hours_supplied"].(float64); ok {
+			studyVal = v
+		}
+		if b, ok := snap["study_hours_imputed"].(bool); ok {
+			studyImputed = b
+		}
+		if v, ok := snap["sleep_hours_supplied"].(float64); ok {
+			sleepVal = v
+		}
+		if b, ok := snap["sleep_hours_imputed"].(bool); ok {
+			sleepImputed = b
+		}
+		if v, ok := snap["phone_usage_hours_supplied"].(float64); ok {
+			phoneVal = v
+		}
+		if b, ok := snap["phone_usage_hours_imputed"].(bool); ok {
+			phoneImputed = b
+		}
+		if v, ok := snap["stress_level_supplied"].(float64); ok {
+			stressVal = v
+		}
+		if b, ok := snap["stress_level_imputed"].(bool); ok {
+			stressImputed = b
+		}
+	}
+
+	return BuildScoreInterpretation(
+		p.PredictedScore,
+		studyVal,
+		sleepVal,
+		phoneVal,
+		stressVal,
+		studyImputed,
+		sleepImputed,
+		phoneImputed,
+		stressImputed,
+	)
 }

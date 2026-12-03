@@ -178,7 +178,7 @@ func (s *aiService) ExplainPrediction(ctx context.Context, userID uuid.UUID, pre
 
 	stressText := "belum tercatat"
 	if pred.StressLevel != nil {
-		stressText = fmt.Sprintf("%d/5", *pred.StressLevel)
+		stressText = fmt.Sprintf("%d/10", *pred.StressLevel)
 	}
 
 	stateLabel := pred.StateLabel
@@ -313,7 +313,7 @@ func (s *aiService) GenerateStudyPlan(ctx context.Context, userID uuid.UUID) (*A
 			parts = append(parts, fmt.Sprintf("Layar HP: %.1f jam", *lifestyle.PhoneUsageHours))
 		}
 		if lifestyle.StressLevel != nil {
-			parts = append(parts, fmt.Sprintf("Tingkat Stres: %d/5", *lifestyle.StressLevel))
+			parts = append(parts, fmt.Sprintf("Tingkat Stres: %d/10", *lifestyle.StressLevel))
 		}
 		if len(parts) > 0 {
 			lifestyleText = strings.Join(parts, ", ")
@@ -410,7 +410,7 @@ func (s *aiService) gatherStudentContext(ctx context.Context, userID uuid.UUID) 
 			parts = append(parts, fmt.Sprintf("layar HP %.1f jam", *lifestyle.PhoneUsageHours))
 		}
 		if lifestyle.StressLevel != nil {
-			parts = append(parts, fmt.Sprintf("stres %d/5", *lifestyle.StressLevel))
+			parts = append(parts, fmt.Sprintf("stres %d/10", *lifestyle.StressLevel))
 		}
 		if len(parts) > 0 {
 			items = append(items, fmt.Sprintf("- Kondisi fisik/kebiasaan: %s", strings.Join(parts, ", ")))

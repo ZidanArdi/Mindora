@@ -41,14 +41,20 @@ type TaskService interface {
 	UpdateTaskStatus(ctx context.Context, id uuid.UUID, userID uuid.UUID, status string) (*models.Task, error)
 	DeleteTask(ctx context.Context, id uuid.UUID, userID uuid.UUID) error
 	GetTaskCounts(ctx context.Context, userID uuid.UUID) (map[string]int64, error)
+	SetPostChangeHook(fn func(ctx context.Context, userID uuid.UUID))
 }
 
 type taskService struct {
-	repo repositories.TaskRepository
+	repo           repositories.TaskRepository
+	postChangeHook func(ctx context.Context, userID uuid.UUID)
 }
 
 func NewTaskService(repo repositories.TaskRepository) TaskService {
 	return &taskService{repo: repo}
+}
+
+func (s *taskService) SetPostChangeHook(fn func(ctx context.Context, userID uuid.UUID)) {
+	s.postChangeHook = fn
 }
 
 func (s *taskService) CreateTask(ctx context.Context, userID uuid.UUID, input CreateTaskInput) (*models.Task, error) {
@@ -82,6 +88,9 @@ func (s *taskService) CreateTask(ctx context.Context, userID uuid.UUID, input Cr
 
 	if err := s.repo.Create(ctx, task); err != nil {
 		return nil, err
+	}
+	if s.postChangeHook != nil {
+		s.postChangeHook(ctx, userID)
 	}
 	return task, nil
 }
@@ -123,6 +132,9 @@ func (s *taskService) UpdateTask(ctx context.Context, id uuid.UUID, userID uuid.
 	if err := s.repo.Update(ctx, task); err != nil {
 		return nil, err
 	}
+	if s.postChangeHook != nil {
+		s.postChangeHook(ctx, userID)
+	}
 	return task, nil
 }
 
@@ -141,7 +153,14 @@ func (s *taskService) UpdateTaskStatus(ctx context.Context, id uuid.UUID, userID
 		completedAt = &now
 	}
 
-	return s.repo.UpdateStatus(ctx, id, userID, status, completedAt)
+	updated, err := s.repo.UpdateStatus(ctx, id, userID, status, completedAt)
+	if err != nil {
+		return nil, err
+	}
+	if s.postChangeHook != nil {
+		s.postChangeHook(ctx, userID)
+	}
+	return updated, nil
 }
 
 func (s *taskService) DeleteTask(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {

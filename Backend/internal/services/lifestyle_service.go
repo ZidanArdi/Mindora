@@ -36,14 +36,20 @@ type LifestyleService interface {
 	GetRecordByDate(ctx context.Context, userID uuid.UUID, date time.Time) (*models.LifestyleRecord, error)
 	UpsertRecord(ctx context.Context, userID uuid.UUID, input UpsertLifestyleInput) (*models.LifestyleRecord, error)
 	ListHistory(ctx context.Context, userID uuid.UUID, page, limit int) ([]models.LifestyleRecord, int64, error)
+	SetPostSaveHook(fn func(ctx context.Context, userID uuid.UUID, recordDate string))
 }
 
 type lifestyleService struct {
-	repo repositories.LifestyleRepository
+	repo         repositories.LifestyleRepository
+	postSaveHook func(ctx context.Context, userID uuid.UUID, recordDate string)
 }
 
 func NewLifestyleService(repo repositories.LifestyleRepository) LifestyleService {
 	return &lifestyleService{repo: repo}
+}
+
+func (s *lifestyleService) SetPostSaveHook(fn func(ctx context.Context, userID uuid.UUID, recordDate string)) {
+	s.postSaveHook = fn
 }
 
 func (s *lifestyleService) GetRecordByDate(ctx context.Context, userID uuid.UUID, date time.Time) (*models.LifestyleRecord, error) {
@@ -117,7 +123,14 @@ func (s *lifestyleService) UpsertRecord(ctx context.Context, userID uuid.UUID, i
 	}
 
 	// Return updated record from database
-	return s.repo.FindByDate(ctx, userID, recordDate)
+	saved, err := s.repo.FindByDate(ctx, userID, recordDate)
+	if err != nil {
+		return nil, err
+	}
+	if s.postSaveHook != nil {
+		s.postSaveHook(ctx, userID, input.RecordDate)
+	}
+	return saved, nil
 }
 
 func (s *lifestyleService) ListHistory(ctx context.Context, userID uuid.UUID, page, limit int) ([]models.LifestyleRecord, int64, error) {

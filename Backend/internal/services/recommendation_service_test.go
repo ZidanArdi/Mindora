@@ -61,6 +61,13 @@ func setupTestEnvironment(t *testing.T) (*database.Database, services.Recommenda
 		t.Fatalf("failed to create test user: %v", err)
 	}
 
+	t.Cleanup(func() {
+		_ = db.DB.Exec("DELETE FROM auth_sessions WHERE user_id = ?", testUser.ID)
+		_ = db.DB.Exec("DELETE FROM auth_identities WHERE user_id = ?", testUser.ID)
+		_ = db.DB.Exec("DELETE FROM users WHERE id = ?", testUser.ID)
+		_ = db.Close()
+	})
+
 	return db, recService, testUser
 }
 
@@ -69,7 +76,6 @@ func setupTestEnvironment(t *testing.T) (*database.Database, services.Recommenda
 // -----------------------------------------------------------------------------
 func TestRecommendation_RecTask001(t *testing.T) {
 	db, svc, user := setupTestEnvironment(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	taskRepo := repositories.NewTaskRepository(db.DB)
@@ -137,7 +143,6 @@ func TestRecommendation_RecTask001(t *testing.T) {
 // -----------------------------------------------------------------------------
 func TestRecommendation_RecSleep001_NullVsZero(t *testing.T) {
 	db, svc, user := setupTestEnvironment(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	lifestyleRepo := repositories.NewLifestyleRepository(db.DB)
@@ -248,7 +253,6 @@ func TestRecommendation_RecSleep001_NullVsZero(t *testing.T) {
 // -----------------------------------------------------------------------------
 func TestRecommendation_RecBreak001(t *testing.T) {
 	db, svc, user := setupTestEnvironment(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	focusRepo := repositories.NewFocusRepository(db.DB)
@@ -297,7 +301,6 @@ func TestRecommendation_RecBreak001(t *testing.T) {
 // -----------------------------------------------------------------------------
 func TestRecommendation_DuplicatePrevention(t *testing.T) {
 	db, svc, user := setupTestEnvironment(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	taskRepo := repositories.NewTaskRepository(db.DB)
@@ -339,7 +342,6 @@ func TestRecommendation_DuplicatePrevention(t *testing.T) {
 // -----------------------------------------------------------------------------
 func TestRecommendation_DismissalAndCompletion(t *testing.T) {
 	db, svc, user := setupTestEnvironment(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	taskRepo := repositories.NewTaskRepository(db.DB)
@@ -390,7 +392,6 @@ func TestRecommendation_DismissalAndCompletion(t *testing.T) {
 // -----------------------------------------------------------------------------
 func TestRecommendation_MaxThreeActiveCap(t *testing.T) {
 	db, svc, user := setupTestEnvironment(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	recRepo := repositories.NewRecommendationRepository(db.DB)
@@ -436,5 +437,85 @@ func TestRecommendation_MaxThreeActiveCap(t *testing.T) {
 
 	if len(recs) > 3 {
 		t.Errorf("expected at most 3 active recommendations, got %d", len(recs))
+	}
+}
+
+// -----------------------------------------------------------------------------
+// 7. Score-Linked Recommendation & Persistent History Overview Test
+// -----------------------------------------------------------------------------
+func TestRecommendation_ScoreLinkedAndHistoryPersistence(t *testing.T) {
+	db, svc, user := setupTestEnvironment(t)
+	ctx := context.Background()
+
+	predRepo := repositories.NewPredictionRepository(db.DB)
+	lifestyleRepo := repositories.NewLifestyleRepository(db.DB)
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+
+	sleep := 7.0
+	phone := 6.5
+	stress := 8
+	_ = lifestyleRepo.UpsertDailyRecord(ctx, &models.LifestyleRecord{
+		ID:              uuid.New(),
+		UserID:          user.ID,
+		RecordDate:      today,
+		SleepHours:      &sleep,
+		PhoneUsageHours: &phone,
+		StressLevel:     &stress,
+	})
+
+	_ = predRepo.Create(ctx, &models.ProductivityPrediction{
+		ID:              uuid.New(),
+		UserID:          user.ID,
+		PredictedScore:  42.5,
+		ModelVersion:    services.ModelVersionCurrent,
+		StudyHours:      1.5,
+		SleepHours:      &sleep,
+		PhoneUsageHours: &phone,
+		StressLevel:     &stress,
+		PredictionDate:  today,
+		CreatedAt:       now,
+	})
+
+	overview, err := svc.GetRecommendationsOverview(ctx, user.ID, true)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(overview.Items) == 0 {
+		t.Fatal("expected score/habit recommendations to be generated and persisted")
+	}
+
+	var scoreRec *models.Recommendation
+	for i := range overview.Items {
+		if overview.Items[i].RuleID == "REC-SCORE-001" {
+			scoreRec = &overview.Items[i]
+			break
+		}
+	}
+	if scoreRec == nil {
+		t.Fatalf("expected REC-SCORE-001 to be among active items for score 42.5")
+	}
+
+	// Mark REC-SCORE-001 completed and verify it persists in History & Summary
+	if _, err := svc.UpdateStatus(ctx, scoreRec.ID, user.ID, models.RecStatusCompleted); err != nil {
+		t.Fatalf("failed to complete recommendation: %v", err)
+	}
+
+	overviewAfter, err := svc.GetRecommendationsOverview(ctx, user.ID, false)
+	if err != nil {
+		t.Fatalf("unexpected error reloading overview: %v", err)
+	}
+	if overviewAfter.Summary == nil || overviewAfter.Summary.CompletedCount < 1 {
+		t.Fatalf("expected completed_count >= 1 in summary, got %+v", overviewAfter.Summary)
+	}
+	foundInHistory := false
+	for _, h := range overviewAfter.History {
+		if h.ID == scoreRec.ID && h.Status == models.RecStatusCompleted {
+			foundInHistory = true
+			break
+		}
+	}
+	if !foundInHistory {
+		t.Errorf("expected completed recommendation %s to appear in persistent history", scoreRec.ID)
 	}
 }

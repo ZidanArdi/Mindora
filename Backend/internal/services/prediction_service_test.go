@@ -701,3 +701,59 @@ func TestPredictionService_UnexpectedNilStudyStats(t *testing.T) {
 		t.Errorf("expected 0 predictions persisted on nil stats error, got %d", len(predRepo.records))
 	}
 }
+
+func TestScoreInterpretation_FullRangeAndContributingFactors(t *testing.T) {
+	cases := []struct {
+		score       float64
+		expectedCat string
+	}{
+		{92.0, "Sangat Tinggi"},
+		{80.0, "Sangat Tinggi"},
+		{79.9, "Baik"},
+		{65.0, "Baik"},
+		{58.7, "Cukup"},
+		{50.0, "Cukup"},
+		{42.0, "Perlu Perhatian"},
+		{35.0, "Perlu Perhatian"},
+		{20.0, "Rendah"},
+		{0.0, "Rendah"},
+	}
+
+	for _, tc := range cases {
+		interp := models.BuildScoreInterpretation(tc.score, 4.0, 7.0, 3.0, 4.0, false, false, false, false)
+		if interp.Category != tc.expectedCat {
+			t.Errorf("score %.1f: expected category %q, got %q", tc.score, tc.expectedCat, interp.Category)
+		}
+		if len(interp.ContributingFactors) != 4 {
+			t.Errorf("expected 4 contributing factors, got %d", len(interp.ContributingFactors))
+		}
+		if len(interp.ActionSuggestions) == 0 {
+			t.Errorf("expected non-empty action suggestions for score %.1f", tc.score)
+		}
+	}
+
+	// Verify PredictionService.Predict populates Interpretation with actual negative factor
+	predRepo := &mockPredictionRepo{}
+	studyRepo := &mockStudyRepo{durationSec: 3600, hasRecords: true} // 1.0h (negative vs mean 5.25h)
+	sleep := 5.0
+	phone := 8.0
+	stress := 8
+	lifestyleRepo := &mockLifestyleRepo{
+		record: &models.LifestyleRecord{
+			SleepHours:      &sleep,
+			PhoneUsageHours: &phone,
+			StressLevel:     &stress,
+		},
+	}
+	svc := services.NewPredictionService(predRepo, studyRepo, lifestyleRepo)
+	resp, err := svc.Predict(context.Background(), uuid.New(), services.PredictionRequest{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.Interpretation == nil {
+		t.Fatal("expected Interpretation to be populated on PredictionResponse")
+	}
+	if resp.Interpretation.Category == "" || resp.Interpretation.CategoryMeaning == "" {
+		t.Errorf("expected non-empty interpretation category and meaning")
+	}
+}

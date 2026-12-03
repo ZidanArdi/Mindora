@@ -32,11 +32,13 @@ type FocusService interface {
 	GetActiveInterval(ctx context.Context, userID uuid.UUID) (*models.FocusSession, error)
 	ListHistory(ctx context.Context, userID uuid.UUID, sessionType string, page, limit int) ([]models.FocusSession, int64, error)
 	GetDailyStats(ctx context.Context, userID uuid.UUID, date time.Time) (*repositories.FocusDailyStats, error)
+	SetPostFinishHook(fn func(ctx context.Context, userID uuid.UUID))
 }
 
 type focusService struct {
-	focusRepo repositories.FocusRepository
-	taskRepo  repositories.TaskRepository
+	focusRepo      repositories.FocusRepository
+	taskRepo       repositories.TaskRepository
+	postFinishHook func(ctx context.Context, userID uuid.UUID)
 }
 
 func NewFocusService(focusRepo repositories.FocusRepository, taskRepo repositories.TaskRepository) FocusService {
@@ -44,6 +46,10 @@ func NewFocusService(focusRepo repositories.FocusRepository, taskRepo repositori
 		focusRepo: focusRepo,
 		taskRepo:  taskRepo,
 	}
+}
+
+func (s *focusService) SetPostFinishHook(fn func(ctx context.Context, userID uuid.UUID)) {
+	s.postFinishHook = fn
 }
 
 func (s *focusService) StartInterval(ctx context.Context, userID uuid.UUID, input StartFocusInput) (*models.FocusSession, error) {
@@ -126,6 +132,9 @@ func (s *focusService) FinishInterval(ctx context.Context, intervalID uuid.UUID,
 
 	if err := s.focusRepo.UpdateInterval(ctx, interval); err != nil {
 		return nil, err
+	}
+	if s.postFinishHook != nil {
+		s.postFinishHook(ctx, userID)
 	}
 	return interval, nil
 }
