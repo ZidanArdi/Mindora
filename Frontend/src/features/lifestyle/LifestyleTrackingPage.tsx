@@ -276,7 +276,7 @@ export default function LifestyleTrackingPage() {
       await productivityService.upsertLifestyleRecord(payload);
       setFeedbackMsg({
         type: 'success',
-        text: `Kebiasaan gaya hidup untuk tanggal ${selectedDate} berhasil disimpan!`,
+        text: `Kebiasaan gaya hidup untuk tanggal ${selectedDate} berhasil disimpan. Estimasi skor produktivitas dan rekomendasi Anda telah diperbarui otomatis.`,
       });
       await loadHistory();
     } catch (err: unknown) {
