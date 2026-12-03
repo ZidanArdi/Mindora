@@ -13,7 +13,6 @@ import {
   SettingsIcon,
   ExportIcon,
   UsersIcon,
-  FolderIcon,
   ShieldIcon,
   LogoutIcon,
   CloseIcon,
@@ -121,15 +120,14 @@ export const Sidebar = ({
   ];
 
   const userSettingsNavItems = [
-    { label: 'Profil', icon: <UserIcon className="w-4 h-4" />, href: '/profile' },
+    { label: 'Profil Saya', icon: <UserIcon className="w-4 h-4" />, href: '/profile' },
     { label: 'Pengaturan', icon: <SettingsIcon className="w-4 h-4" />, href: '/settings' },
   ];
 
   const adminNavItemsWorkspace = [
     { label: 'Ringkasan', icon: <GridIcon className="w-4 h-4" />, href: '/admin' },
-    { label: 'Anggota', icon: <UsersIcon className="w-4 h-4" />, href: '/admin#members' },
-    { label: 'Ruang Kerja', icon: <FolderIcon className="w-4 h-4" />, href: '/admin#workspaces' },
-    { label: 'Laporan', icon: <ChartBarIcon className="w-4 h-4" />, href: '/admin#reports' },
+    { label: 'Pengguna', icon: <UsersIcon className="w-4 h-4" />, href: '/admin#members' },
+    { label: 'Status Sistem', icon: <ChartBarIcon className="w-4 h-4" />, href: '/admin#system' },
   ];
 
   const adminNavItemsManagement = [
@@ -248,10 +246,10 @@ export const Sidebar = ({
                 </nav>
               </div>
 
-              {/* Preferences & Settings */}
+              {/* Account & Settings */}
               <div className="space-y-1">
                 <span className="px-3 text-[11px] font-bold text-text-secondary uppercase tracking-wider block">
-                  Pengaturan
+                  Akun
                 </span>
                 <nav className="space-y-0.5 pt-1">
                   {userSettingsNavItems.map((item) => {

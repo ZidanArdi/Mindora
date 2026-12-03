@@ -7,7 +7,6 @@ import {
   ClockIcon,
   LogoutIcon,
   ExportIcon,
-  PlusIcon,
   MenuIcon,
   Avatar,
   UserIcon,
@@ -20,6 +19,7 @@ import type { UserProfile, TaskItem, RecommendationItem } from '../../types';
 import { cn, translateCategory, translatePriority } from '../../utils';
 import { useAuth } from '../../hooks';
 import { productivityService } from '../../services/productivityService';
+import { adminService, type AdminUserSummary } from '../../services/adminService';
 
 export interface TopNavbarProps {
   role: 'user' | 'admin';
@@ -50,6 +50,7 @@ export const TopNavbar = ({
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<TaskItem[]>([]);
+  const [adminSearchResults, setAdminSearchResults] = useState<AdminUserSummary[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
@@ -135,19 +136,34 @@ export const TopNavbar = ({
       setIsSearching(true);
       setHasSearched(false);
       try {
-        const data = await productivityService.listTasks({
-          search: trimmed,
-          limit: 5,
-        });
-        if (searchReqIdRef.current === reqId) {
-          setSearchResults(data.tasks || []);
-          setHasSearched(true);
-          setShowSearchDropdown(true);
+        if (role === 'admin') {
+          const data = await adminService.listUsers({
+            search: trimmed,
+            limit: 5,
+          });
+          if (searchReqIdRef.current === reqId) {
+            setAdminSearchResults(data.users || []);
+            setSearchResults([]);
+            setHasSearched(true);
+            setShowSearchDropdown(true);
+          }
+        } else {
+          const data = await productivityService.listTasks({
+            search: trimmed,
+            limit: 5,
+          });
+          if (searchReqIdRef.current === reqId) {
+            setSearchResults(data.tasks || []);
+            setAdminSearchResults([]);
+            setHasSearched(true);
+            setShowSearchDropdown(true);
+          }
         }
       } catch (err: unknown) {
         if (searchReqIdRef.current === reqId) {
           console.error('Header search error:', err);
           setSearchResults([]);
+          setAdminSearchResults([]);
           setHasSearched(true);
         }
       } finally {
@@ -160,12 +176,16 @@ export const TopNavbar = ({
     return () => {
       clearTimeout(timer);
     };
-  }, [searchQuery]);
+  }, [searchQuery, role]);
 
   const handleSearchSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = searchQuery.trim();
     setShowSearchDropdown(false);
+    if (role === 'admin') {
+      navigate(trimmed ? `/admin?search=${encodeURIComponent(trimmed)}#members` : '/admin#members');
+      return;
+    }
     if (trimmed) {
       navigate(`/tasks?search=${encodeURIComponent(trimmed)}`);
     } else {
@@ -179,9 +199,16 @@ export const TopNavbar = ({
     navigate(`/tasks?search=${encodeURIComponent(task.title)}`);
   };
 
+  const handleSelectAdminSearchResult = (account: AdminUserSummary) => {
+    setShowSearchDropdown(false);
+    setSearchQuery('');
+    navigate(`/admin?search=${encodeURIComponent(account.email)}#members`);
+  };
+
   const handleClearSearch = () => {
     setSearchQuery('');
     setSearchResults([]);
+    setAdminSearchResults([]);
     setShowSearchDropdown(false);
   };
 
@@ -239,7 +266,7 @@ export const TopNavbar = ({
             placeholder={
               role === 'user'
                 ? 'Cari tugas...'
-                : 'Cari anggota, tugas, ruang kerja...'
+                : 'Cari nama atau email pengguna...'
             }
             value={searchQuery}
             onChange={(e) => {
@@ -247,6 +274,7 @@ export const TopNavbar = ({
               setSearchQuery(val);
               if (!val.trim()) {
                 setSearchResults([]);
+                setAdminSearchResults([]);
                 setIsSearching(false);
                 setHasSearched(false);
                 setShowSearchDropdown(false);
@@ -271,11 +299,13 @@ export const TopNavbar = ({
         </form>
 
         {/* Global Search Results Dropdown */}
-        {showSearchDropdown && (searchQuery.trim().length > 0) && (
+        {showSearchDropdown && searchQuery.trim().length > 0 && (
           <div className="absolute left-0 right-0 top-full mt-2 bg-white rounded-2xl border border-border shadow-soft-xl z-50 overflow-hidden animate-fadeIn">
             <div className="p-3 border-b border-border-subtle flex items-center justify-between text-xs text-text-secondary bg-surface-muted/50">
               <span className="font-semibold text-text-primary">
-                {isSearching ? 'Mencari...' : `Hasil Pencarian (${searchResults.length})`}
+                {isSearching
+                  ? 'Mencari...'
+                  : `Hasil Pencarian (${role === 'admin' ? adminSearchResults.length : searchResults.length})`}
               </span>
               <button
                 type="button"
@@ -287,66 +317,96 @@ export const TopNavbar = ({
             </div>
 
             <div className="max-h-72 overflow-y-auto divide-y divide-border-subtle">
-              {searchResults.map((task) => (
-                <div
-                  key={task.id}
-                  onClick={() => handleSelectSearchResult(task)}
-                  className="p-3 hover:bg-primary-50/40 cursor-pointer transition-colors flex items-center justify-between gap-3 text-xs"
-                >
-                  <div className="space-y-1 min-w-0 flex-1">
-                    <p className="font-semibold text-text-primary truncate">
-                      {task.title}
-                    </p>
-                    <div className="flex items-center gap-2 text-[11px] text-text-muted">
-                      <span className="px-1.5 py-0.5 rounded-md bg-surface-muted border border-border text-text-secondary">
-                        {translateCategory(task.category)}
-                      </span>
-                      {task.priority && (
+              {role === 'admin' ? (
+                <>
+                  {adminSearchResults.map((account) => (
+                    <div
+                      key={account.id}
+                      onClick={() => handleSelectAdminSearchResult(account)}
+                      className="p-3 hover:bg-primary-50/40 cursor-pointer transition-colors flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0 flex-1">
+                        <p className="font-semibold text-text-primary truncate">{account.name}</p>
+                        <p className="text-[11px] text-text-muted truncate">{account.email}</p>
+                      </div>
+                      <div className="shrink-0 flex items-center gap-2">
+                        <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-surface-muted text-text-secondary border border-border">
+                          {account.role}
+                        </span>
+                        <ArrowRightIcon className="w-3.5 h-3.5 text-text-muted" />
+                      </div>
+                    </div>
+                  ))}
+                  {!isSearching && hasSearched && adminSearchResults.length === 0 && (
+                    <div className="p-6 text-center text-xs text-text-muted">
+                      Tidak ada pengguna yang cocok dengan <strong className="text-text-primary">"{searchQuery}"</strong>.
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {searchResults.map((task) => (
+                    <div
+                      key={task.id}
+                      onClick={() => handleSelectSearchResult(task)}
+                      className="p-3 hover:bg-primary-50/40 cursor-pointer transition-colors flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <p className="font-semibold text-text-primary truncate">
+                          {task.title}
+                        </p>
+                        <div className="flex items-center gap-2 text-[11px] text-text-muted">
+                          <span className="px-1.5 py-0.5 rounded-md bg-surface-muted border border-border text-text-secondary">
+                            {translateCategory(task.category)}
+                          </span>
+                          {task.priority && (
+                            <span
+                              className={cn(
+                                'px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase',
+                                task.priority === 'urgent'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : task.priority === 'high'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              )}
+                            >
+                              {translatePriority(task.priority)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="shrink-0 flex items-center gap-2">
                         <span
                           className={cn(
-                            'px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase',
-                            task.priority === 'urgent'
-                              ? 'bg-rose-100 text-rose-800'
-                              : task.priority === 'high'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-emerald-100 text-emerald-800'
+                            'text-[10px] font-semibold px-2 py-0.5 rounded-full',
+                            task.status === 'completed'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-100 text-slate-700'
                           )}
                         >
-                          {translatePriority(task.priority)}
+                          {task.status === 'completed' ? 'Selesai' : 'Tertunda'}
                         </span>
-                      )}
+                        <ArrowRightIcon className="w-3.5 h-3.5 text-text-muted" />
+                      </div>
                     </div>
-                  </div>
-                  <div className="shrink-0 flex items-center gap-2">
-                    <span
-                      className={cn(
-                        'text-[10px] font-semibold px-2 py-0.5 rounded-full',
-                        task.status === 'completed'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-slate-100 text-slate-700'
-                      )}
-                    >
-                      {task.status === 'completed' ? 'Selesai' : 'Tertunda'}
-                    </span>
-                    <ArrowRightIcon className="w-3.5 h-3.5 text-text-muted" />
-                  </div>
-                </div>
-              ))}
+                  ))}
 
-              {!isSearching && hasSearched && searchResults.length === 0 && (
-                <div className="p-6 text-center text-xs text-text-muted space-y-2">
-                  <p>Tidak ada tugas yang cocok dengan <strong className="text-text-primary">"{searchQuery}"</strong>.</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowSearchDropdown(false);
-                      navigate('/tasks');
-                    }}
-                    className="text-xs font-semibold text-primary hover:underline cursor-pointer"
-                  >
-                    Buka Halaman Tugas
-                  </button>
-                </div>
+                  {!isSearching && hasSearched && searchResults.length === 0 && (
+                    <div className="p-6 text-center text-xs text-text-muted space-y-2">
+                      <p>Tidak ada tugas yang cocok dengan <strong className="text-text-primary">"{searchQuery}"</strong>.</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSearchDropdown(false);
+                          navigate('/tasks');
+                        }}
+                        className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                      >
+                        Buka Halaman Tugas
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -356,7 +416,11 @@ export const TopNavbar = ({
                 onClick={() => handleSearchSubmit()}
                 className="text-xs font-semibold text-primary hover:underline cursor-pointer flex items-center justify-center gap-1.5 w-full"
               >
-                <span>Lihat semua hasil di Manajemen Tugas</span>
+                <span>
+                  {role === 'admin'
+                    ? 'Lihat semua hasil di Daftar Pengguna'
+                    : 'Lihat semua hasil di Manajemen Tugas'}
+                </span>
                 <ArrowRightIcon className="w-3 h-3" />
               </button>
             </div>
@@ -381,14 +445,14 @@ export const TopNavbar = ({
           </div>
         ) : (
           <Button
-            variant="primary"
+            variant="outline"
             size="sm"
-            onClick={() => navigate('/admin')}
-            className="gap-2 text-xs font-semibold cursor-pointer"
-            title="Kelola & pantau anggota ruang kerja"
+            onClick={() => navigate('/admin#members')}
+            className="gap-2 text-xs font-semibold cursor-pointer hidden sm:inline-flex"
+            title="Pantau daftar akun pengguna"
           >
-            <PlusIcon className="w-3.5 h-3.5" />
-            <span>Undang anggota</span>
+            <UserIcon className="w-3.5 h-3.5 text-text-secondary" />
+            <span>Daftar Pengguna</span>
           </Button>
         )}
 
@@ -572,7 +636,7 @@ export const TopNavbar = ({
                     className="w-full px-4 py-2 text-left text-text-primary hover:bg-surface-muted flex items-center gap-2.5 transition-colors cursor-pointer"
                   >
                     <SettingsIcon className="w-4 h-4 text-text-secondary" />
-                    <span>Pengaturan Akun</span>
+                    <span>Pengaturan</span>
                   </button>
                 </div>
 
