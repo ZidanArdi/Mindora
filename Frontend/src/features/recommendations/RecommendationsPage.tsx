@@ -6,22 +6,118 @@ import {
   CheckIcon,
   CloseIcon,
   ChevronDownIcon,
-  ShieldIcon,
+  ArrowRightIcon,
+  ClockIcon,
   Button,
 } from '../../components/atoms';
 import { productivityService } from '../../services/productivityService';
 import type {
+  ProductivityPrediction,
   RecommendationItem,
   RecommendationPriority,
+  RecommendationSummary,
   UserProfile,
 } from '../../types';
 import { useAuth } from '../../hooks';
-import { formatDate, formatDateTime, translatePriority, translateCategory } from '../../utils/i18n';
+import {
+  formatDateTime,
+  translatePriority,
+  translateCategory,
+  translateStatus,
+  getScoreCategoryPresentation,
+} from '../../utils/i18n';
+
+const SUPPORTED_CATEGORIES = [
+  { id: 'all', label: 'Semua' },
+  { id: 'Skor Produktivitas', label: 'Skor Produktivitas' },
+  { id: 'Tugas & Tenggat', label: 'Tugas & Tenggat' },
+  { id: 'Konsistensi Belajar', label: 'Konsistensi Belajar' },
+  { id: 'Tidur & Istirahat', label: 'Tidur & Istirahat' },
+  { id: 'Jeda & Pemulihan', label: 'Jeda & Pemulihan' },
+  { id: 'Gaya Hidup', label: 'Gaya Hidup' },
+];
+
+const HIDDEN_EVIDENCE_KEYS = new Set([
+  'top_task_id',
+  'data_provenance',
+  'action_route',
+  'prediction_state',
+  'rule_id',
+  'evaluation_key',
+  'user_id',
+]);
+
+const EVIDENCE_LABEL_MAP: Record<string, string> = {
+  jumlah_tugas_terlewat: 'Tugas Terlewat',
+  overdue_high_priority_count: 'Tugas Mendesak Terlewat',
+  tugas_paling_mendesak: 'Tugas Paling Mendesak',
+  top_task_title: 'Tugas Paling Mendesak',
+  kategori_tugas: 'Kategori Tugas',
+  top_task_category: 'Kategori Tugas',
+  tenggat_waktu: 'Tenggat Waktu',
+  deadline_utc: 'Tenggat Waktu',
+  rata_rata_tidur_jam: 'Rata-rata Tidur',
+  average_recorded_sleep_hours: 'Rata-rata Tidur (jam)',
+  jumlah_hari_tercatat: 'Hari Tercatat',
+  recorded_sleep_days: 'Hari Tidur Tercatat',
+  periode_evaluasi_hari: 'Rentang Evaluasi (hari)',
+  evaluation_window_days: 'Rentang Evaluasi (hari)',
+  target_referensi_sehat: 'Target Sehat',
+  wellness_reference_target: 'Target Sehat',
+  data_belum_tercatat: 'Data Belum Tercatat',
+  unrecorded_features: 'Data Belum Tercatat',
+  tanggal_evaluasi: 'Tanggal Evaluasi',
+  durasi_fokus_hari_ini_menit: 'Fokus Hari Ini (menit)',
+  today_completed_focus_minutes: 'Fokus Hari Ini (menit)',
+  durasi_istirahat_hari_ini_menit: 'Istirahat Hari Ini (menit)',
+  today_completed_break_minutes: 'Istirahat Hari Ini (menit)',
+  rasio_istirahat_persen: 'Rasio Istirahat (%)',
+  derived_break_ratio_pct: 'Rasio Istirahat (%)',
+  saran_minimal_jeda: 'Saran Jeda',
+  product_heuristic_threshold: 'Patokan Saran',
+  hari_belajar_aktif: 'Hari Belajar Aktif',
+  observed_study_days: 'Hari Belajar Aktif',
+  tugas_akademik_belum_selesai: 'Tugas Akademik Tertunda',
+  pending_academic_tasks: 'Tugas Akademik Tertunda',
+  jumlah_interval_fokus: 'Sesi Fokus Terkait',
+  supplementary_focus_intervals_count: 'Sesi Fokus Terkait',
+  target_konsistensi: 'Target Konsistensi',
+  skor_produktivitas: 'Skor Produktivitas',
+  kategori_skor: 'Kategori Skor',
+  tanggal_prediksi: 'Tanggal Prediksi',
+  faktor_penekan: 'Faktor Penekan Skor',
+  rata_rata_layar_ponsel_jam: 'Rata-rata Layar Ponsel (jam)',
+  ambang_batas_saran: 'Batas Saran',
+  tingkat_stres_tercatat: 'Tingkat Stres Tercatat',
+  tanggal_catatan: 'Tanggal Catatan',
+};
+
+const FEATURE_NAME_ID: Record<string, string> = {
+  sleep_hours: 'Durasi Tidur',
+  phone_usage_hours: 'Waktu Layar Ponsel',
+  stress_level: 'Tingkat Stres',
+  study_hours: 'Durasi Belajar',
+};
+
+function formatEvidenceValue(val: unknown): string {
+  if (Array.isArray(val)) {
+    return val
+      .map((item) => FEATURE_NAME_ID[String(item)] || String(item))
+      .join(', ');
+  }
+  if (typeof val === 'object' && val !== null) {
+    return Object.values(val).map(String).join(', ');
+  }
+  return String(val);
+}
 
 export default function RecommendationsPage() {
   const { user } = useAuth();
   const [recommendations, setRecommendations] = useState<RecommendationItem[]>([]);
-  const [dataTier, setDataTier] = useState<string>('cold_start');
+  const [history, setHistory] = useState<RecommendationItem[]>([]);
+  const [summary, setSummary] = useState<RecommendationSummary | null>(null);
+  const [latestPrediction, setLatestPrediction] = useState<ProductivityPrediction | null>(null);
+  const [activeTab, setActiveTab] = useState<'pending' | 'history'>('pending');
   const [loading, setLoading] = useState<boolean>(true);
   const [evaluating, setEvaluating] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -64,7 +160,9 @@ export default function RecommendationsPage() {
 
       const res = await productivityService.getRecommendations({ evaluate: shouldEvaluate });
       setRecommendations(res.items || []);
-      setDataTier(res.user_data_tier || 'cold_start');
+      setHistory(res.history || []);
+      setSummary(res.summary || null);
+      setLatestPrediction(res.latest_prediction || null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Gagal memuat rekomendasi';
       setErrorMessage(msg);
@@ -81,7 +179,9 @@ export default function RecommendationsPage() {
       .then((res) => {
         if (isMounted) {
           setRecommendations(res.items || []);
-          setDataTier(res.user_data_tier || 'cold_start');
+          setHistory(res.history || []);
+          setSummary(res.summary || null);
+          setLatestPrediction(res.latest_prediction || null);
         }
       })
       .catch((err: unknown) => {
@@ -105,16 +205,15 @@ export default function RecommendationsPage() {
   const handleStatusUpdate = async (id: string, status: 'dismissed' | 'completed') => {
     try {
       await productivityService.updateRecommendationStatus(id, status);
-      // Remove updated recommendation from local state
-      setRecommendations((prev) => prev.filter((r) => r.id !== id));
+      await fetchRecommendations(false);
       setActionSuccessMessage(
         status === 'completed'
-          ? 'Rekomendasi ditandai selesai.'
-          : 'Rekomendasi diabaikan selama 48 jam.'
+          ? 'Rekomendasi ditandai selesai dan tersimpan di riwayat Anda.'
+          : 'Rekomendasi diabaikan selama 48 jam dan dicatat di riwayat.'
       );
       setTimeout(() => setActionSuccessMessage(null), 4000);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Gagal memperbarui status';
+      const msg = err instanceof Error ? err.message : 'Gagal memperbarui status rekomendasi';
       setErrorMessage(msg);
     }
   };
@@ -126,20 +225,13 @@ export default function RecommendationsPage() {
     }));
   };
 
-  // Categories list derived from current recommendations + defaults
-  const categories = [
-    { id: 'all', label: 'Semua Rekomendasi' },
-    { id: 'Task Prioritization', label: 'Tugas & Prioritas' },
-    { id: 'Study Consistency', label: 'Konsistensi Belajar' },
-    { id: 'Sleep Hygiene & Rest', label: 'Tidur & Istirahat' },
-    { id: 'Break Management & Recovery', label: 'Jeda & Pemulihan' },
-    { id: 'Lifestyle Balance', label: 'Keseimbangan Gaya Hidup' },
-  ];
-
-  const filteredRecommendations = recommendations.filter((r) => {
+  const matchesCategory = (itemCategory: string) => {
     if (selectedCategory === 'all') return true;
-    return r.category.toLowerCase().includes(selectedCategory.toLowerCase());
-  });
+    return translateCategory(itemCategory).toLowerCase() === selectedCategory.toLowerCase();
+  };
+
+  const filteredActive = recommendations.filter((r) => matchesCategory(r.category));
+  const filteredHistory = history.filter((r) => matchesCategory(r.category));
 
   const getPriorityBadgeClass = (priority: RecommendationPriority) => {
     switch (priority) {
@@ -150,75 +242,62 @@ export default function RecommendationsPage() {
       case 'medium':
         return 'bg-emerald-100 text-[#123C32] border-emerald-300';
       case 'low':
-        return 'bg-slate-100 text-slate-700 border-slate-300';
       default:
         return 'bg-slate-100 text-slate-700 border-slate-300';
     }
   };
 
-  const getTierDetails = (tier: string) => {
-    switch (tier) {
-      case 'longitudinal':
-        return {
-          title: 'Tingkat 4: Trajektori Longitudinal',
-          badge: 'Personalisasi Penuh',
-          description:
-            'Profil Anda telah memiliki 14+ hari data pelacakan belajar, kebiasaan, dan machine learning yang terverifikasi. Model historis lengkap telah aktif.',
-          bg: 'bg-emerald-900 text-white',
-        };
-      case 'calibrated':
-        return {
-          title: 'Tingkat 3: Kebiasaan Terkalibrasi',
-          badge: 'Kepercayaan Tinggi',
-          description:
-            'Data dasar terkalibrasi telah terbentuk. Mesin mengevaluasi rata-rata bergulir multi-hari untuk ritme belajar, defisit tidur, dan keseimbangan interval.',
-          bg: 'bg-[#123C32] text-white',
-        };
-      case 'nascent':
-        return {
-          title: 'Tingkat 2: Aktif Harian',
-          badge: 'Pola Mulai Terlihat',
-          description:
-            'Aktivitas hari ini telah tercatat. Penyelarasan fokus-istirahat dan peringatan tugas aktif telah diaktifkan. Lengkapi kebiasaan harian untuk mencapai status terkalibrasi.',
-          bg: 'bg-emerald-800 text-white',
-        };
-      case 'cold_start':
-        return {
-          title: 'Tingkat 1A: Pengenalan (Cold Start)',
-          badge: 'Panduan Dasar',
-          description:
-            'Selamat datang di Mindora! Rekomendasi awal difokuskan pada kalibrasi kebiasaan dan tenggat waktu tanpa asumsi perilaku prematur.',
-          bg: 'bg-slate-800 text-white',
-        };
-      case 'dormant':
+  const getStatusBadgeClass = (status: string) => {
+    switch (status) {
+      case 'completed':
+        return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+      case 'dismissed':
+        return 'bg-amber-100 text-amber-800 border-amber-200';
+      case 'expired':
+      case 'invalidated':
+        return 'bg-slate-100 text-slate-600 border-slate-200';
+      case 'pending':
       default:
-        return {
-          title: 'Tingkat 1B: Mode Reaktivasi',
-          badge: 'Aktivitas Dormant',
-          description:
-            'Belum ada aktivitas belajar atau pencatatan kebiasaan terkini. Mulai sesi belajar atau jadwalkan tugas kuliah untuk memperbarui rekomendasi.',
-          bg: 'bg-slate-800 text-white',
-        };
+        return 'bg-teal-100 text-teal-900 border-teal-200';
     }
   };
 
-  const tierInfo = getTierDetails(dataTier);
+  const activeCount = summary ? summary.active_count : recommendations.length;
+  const completedCount = summary
+    ? summary.completed_count
+    : history.filter((h) => h.status === 'completed').length;
+  const dismissedCount = summary
+    ? summary.dismissed_count
+    : history.filter((h) => h.status === 'dismissed').length;
+  const pastOtherCount = summary
+    ? summary.expired_count + summary.invalidated_count
+    : history.filter((h) => h.status === 'expired' || h.status === 'invalidated').length;
+
+  const scoreInfo = latestPrediction
+    ? getScoreCategoryPresentation(
+        latestPrediction.predicted_score,
+        latestPrediction.interpretation?.category,
+        latestPrediction.interpretation?.category_key,
+        latestPrediction.interpretation?.range_label,
+        latestPrediction.interpretation?.category_meaning
+      )
+    : null;
 
   return (
     <DashboardTemplate role="user" currentUser={displayUser}>
-      <div className="space-y-6 max-w-6xl mx-auto">
-        {/* Page Header */}
+      <div className="space-y-6 max-w-6xl mx-auto pb-12">
+        {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 sm:p-8 rounded-3xl border border-border shadow-soft-xs">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-100 text-[#123C32] text-xs font-bold border border-emerald-200">
               <SparklesIcon className="w-3.5 h-3.5 text-[#138F78]" />
-              <span>MESIN REKOMENDASI DETERMINISTIK</span>
+              <span>SARAN BELAJAR & GAYA HIDUP</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-[#123C32] tracking-tight">
-              Rekomendasi Dipersonalisasi
+              Rekomendasi Produktivitas
             </h1>
             <p className="text-xs sm:text-sm text-[#526B60] max-w-2xl leading-relaxed">
-              Intervensi terarah dan transparan berdasarkan sesi belajar terverifikasi, interval Pomodoro, kebiasaan harian, dan tenggat waktu tugas.
+              Saran tindakan yang disusun dari catatan belajar, fokus, tugas, gaya hidup, dan skor produktivitas Anda, lengkap dengan riwayat tindak lanjutnya.
             </p>
           </div>
 
@@ -231,33 +310,94 @@ export default function RecommendationsPage() {
               className="text-xs font-bold border-emerald-300 text-[#123C32] hover:bg-emerald-50 cursor-pointer"
             >
               <SparklesIcon className={`w-3.5 h-3.5 mr-1.5 ${evaluating ? 'animate-spin' : ''}`} />
-              {evaluating ? 'Mengevaluasi Aturan...' : 'Evaluasi Ulang Rekomendasi'}
+              {evaluating ? 'Memperbarui Saran...' : 'Perbarui Rekomendasi'}
             </Button>
           </div>
         </div>
 
-        {/* User Data Tier Indicator Banner */}
-        <div className={`rounded-3xl p-6 shadow-soft-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${tierInfo.bg}`}>
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/20 text-emerald-200">
-                {tierInfo.badge}
+        {/* Summary & Actual Score Context */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-4 rounded-2xl bg-white border border-border shadow-soft-xs">
+              <span className="text-[11px] font-semibold text-[#526B60] block">
+                Perlu Ditindaklanjuti
               </span>
-              <span className="text-xs font-semibold text-white/70">Tingkat Personalisasi</span>
+              <div className="text-2xl font-black text-[#123C32] mt-1">{activeCount}</div>
+              <span className="text-[11px] text-[#526B60]">Saran aktif saat ini</span>
             </div>
-            <h2 className="text-lg font-bold text-white">{tierInfo.title}</h2>
-            <p className="text-xs text-white/80 max-w-3xl leading-relaxed">
-              {tierInfo.description}
-            </p>
+            <div className="p-4 rounded-2xl bg-white border border-border shadow-soft-xs">
+              <span className="text-[11px] font-semibold text-[#526B60] block">
+                Sudah Selesai
+              </span>
+              <div className="text-2xl font-black text-[#138F78] mt-1">{completedCount}</div>
+              <span className="text-[11px] text-[#526B60]">Tercatat ditindaklanjuti</span>
+            </div>
+            <div className="p-4 rounded-2xl bg-white border border-border shadow-soft-xs">
+              <span className="text-[11px] font-semibold text-[#526B60] block">
+                Diabaikan
+              </span>
+              <div className="text-2xl font-black text-amber-700 mt-1">{dismissedCount}</div>
+              <span className="text-[11px] text-[#526B60]">Ditunda sementara</span>
+            </div>
+            <div className="p-4 rounded-2xl bg-white border border-border shadow-soft-xs">
+              <span className="text-[11px] font-semibold text-[#526B60] block">
+                Riwayat Selesai/Lainnya
+              </span>
+              <div className="text-2xl font-black text-slate-700 mt-1">
+                {completedCount + dismissedCount + pastOtherCount}
+              </div>
+              <span className="text-[11px] text-[#526B60]">Total arsip tersimpan</span>
+            </div>
           </div>
 
-          <div className="shrink-0 flex items-center gap-2 text-xs text-white/70 bg-white/10 px-3.5 py-2 rounded-2xl border border-white/10">
-            <ShieldIcon className="w-4 h-4 text-emerald-300" />
-            <span>Integritas Nol vs NULL Terlindungi</span>
+          <div className="lg:col-span-4 rounded-2xl bg-gradient-to-br from-[#123C32] to-[#0A261F] text-white p-5 shadow-soft-xs flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-emerald-200 uppercase tracking-wider">
+                Skor Produktivitas Terbaru
+              </span>
+              {scoreInfo && (
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${scoreInfo.darkBadgeClass}`}>
+                  {scoreInfo.category}
+                </span>
+              )}
+            </div>
+            {latestPrediction && scoreInfo ? (
+              <>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-3xl font-black text-emerald-300">
+                    {latestPrediction.predicted_score.toFixed(1)}
+                  </span>
+                  <span className="text-xs text-white/60">/ 100</span>
+                </div>
+                <p className="text-[11px] text-white/80 leading-relaxed line-clamp-2">
+                  {scoreInfo.meaning}
+                </p>
+                <Link
+                  to="/analytics"
+                  className="text-[11px] font-bold text-emerald-300 hover:text-white inline-flex items-center gap-1 pt-1"
+                >
+                  <span>Lihat detail interpretasi skor</span>
+                  <ArrowRightIcon className="w-3 h-3" />
+                </Link>
+              </>
+            ) : (
+              <div className="space-y-1.5">
+                <p className="text-xs text-white/80 leading-relaxed">
+                  Belum ada skor produktivitas yang dihitung. Lengkapi catatan belajar atau gaya hidup lalu jalankan prediksi di halaman Analitik.
+                </p>
+                <Link
+                  to="/analytics"
+                  className="text-[11px] font-bold text-emerald-300 hover:text-white inline-flex items-center gap-1"
+                >
+                  <span>Buka Analitik</span>
+                  <ArrowRightIcon className="w-3 h-3" />
+                </Link>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Success or Error Feedback Banners */}
+        {/* Feedback Banners */}
         {actionSuccessMessage && (
           <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#123C32] flex items-center gap-2 animate-fadeIn">
             <CheckIcon className="w-4 h-4 text-[#138F78]" />
@@ -279,25 +419,54 @@ export default function RecommendationsPage() {
           </div>
         )}
 
-        {/* Category Filters */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setSelectedCategory(cat.id)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                selectedCategory === cat.id
-                  ? 'bg-[#123C32] text-white shadow-soft-xs'
-                  : 'bg-white text-[#526B60] hover:bg-slate-50 border border-border'
-              }`}
-            >
-              {cat.label}
-            </button>
-          ))}
+        {/* View Tabs + Category Filters */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center bg-slate-100 rounded-xl p-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab('pending')}
+                className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'pending'
+                    ? 'bg-white text-[#123C32] shadow-soft-xs'
+                    : 'text-[#526B60] hover:text-[#123C32]'
+                }`}
+              >
+                Perlu Ditindaklanjuti ({filteredActive.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('history')}
+                className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'history'
+                    ? 'bg-white text-[#123C32] shadow-soft-xs'
+                    : 'text-[#526B60] hover:text-[#123C32]'
+                }`}
+              >
+                Riwayat Rekomendasi ({filteredHistory.length})
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+            {SUPPORTED_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  selectedCategory === cat.id
+                    ? 'bg-[#123C32] text-white shadow-soft-xs'
+                    : 'bg-white text-[#526B60] hover:bg-slate-50 border border-border'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* Main Content Area */}
+        {/* Main List */}
         {loading ? (
           <div className="space-y-4">
             {[1, 2].map((i) => (
@@ -314,189 +483,246 @@ export default function RecommendationsPage() {
               </div>
             ))}
           </div>
-        ) : filteredRecommendations.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-dashed border-border p-12 text-center space-y-4 shadow-soft-xs">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-[#138F78] flex items-center justify-center mx-auto text-2xl font-bold">
-              ✓
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-base font-bold text-[#123C32]">
-                Tidak Ada Rekomendasi Tertunda
-              </h3>
-              <p className="text-xs text-[#526B60] max-w-md mx-auto leading-relaxed">
-                {selectedCategory === 'all'
-                  ? 'Semua target Anda berjalan optimal! Tidak ditemukan tugas mendesak yang terlewat, defisit tidur kronis, atau ketidakseimbangan ritme belajar.'
-                  : `Tidak ada rekomendasi aktif dalam kategori "${selectedCategory}".`}
-              </p>
-            </div>
-            <div className="pt-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => fetchRecommendations(true)}
-                className="text-xs font-bold border-emerald-300 text-[#123C32] hover:bg-emerald-50"
-              >
-                Evaluasi Ulang Aturan
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {filteredRecommendations.map((rec) => {
-              const isExpanded = !!expandedEvidence[rec.id];
-              const evidenceKeys = Object.keys(rec.evidence || {});
-
-              return (
-                <div
-                  key={rec.id}
-                  className="bg-white rounded-3xl border border-border hover:border-emerald-300/60 p-6 sm:p-7 shadow-soft-xs transition-all space-y-5"
+        ) : activeTab === 'pending' ? (
+          filteredActive.length === 0 ? (
+            <div className="bg-white rounded-3xl border border-dashed border-border p-10 sm:p-12 text-center space-y-4 shadow-soft-xs">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-[#138F78] flex items-center justify-center mx-auto">
+                <SparklesIcon className="w-7 h-7" />
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-base font-bold text-[#123C32]">
+                  {history.length > 0
+                    ? 'Tidak Ada Rekomendasi Aktif Saat Ini'
+                    : 'Belum Ada Rekomendasi untuk Anda'}
+                </h3>
+                <p className="text-xs sm:text-sm text-[#526B60] max-w-lg mx-auto leading-relaxed">
+                  {selectedCategory !== 'all'
+                    ? `Belum ada rekomendasi aktif dalam kategori "${selectedCategory}".`
+                    : history.length > 0
+                    ? 'Semua saran sebelumnya sudah Anda selesaikan, abaikan, atau melewati masa berlakunya. Anda dapat meninjau riwayatnya atau mencatat aktivitas terbaru untuk evaluasi ulang.'
+                    : 'Belum ada rekomendasi untuk Anda. Lengkapi aktivitas belajar dan data gaya hidup agar Mindora dapat memberikan saran yang lebih relevan.'}
+                </p>
+              </div>
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+                <Link
+                  to="/study"
+                  className="inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#138F78] hover:bg-[#123C32] transition-colors shadow-soft-xs"
                 >
-                  {/* Top Badges */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${getPriorityBadgeClass(
-                          rec.priority
-                        )}`}
-                      >
-                        Prioritas {translatePriority(rec.priority)}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold border border-slate-200">
-                        {translateCategory(rec.category)}
-                      </span>
-                      <span className="text-[10px] font-mono text-slate-400">
-                        {rec.rule_id}
-                      </span>
-                    </div>
+                  Catat Sesi Belajar
+                </Link>
+                <Link
+                  to="/lifestyle"
+                  className="inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold text-[#123C32] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                >
+                  Catat Gaya Hidup
+                </Link>
+                {history.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setActiveTab('history')}
+                    className="text-xs font-bold border-border text-[#526B60]"
+                  >
+                    Lihat Riwayat ({history.length})
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredActive.map((rec) => {
+                const isExpanded = !!expandedEvidence[rec.id];
+                const evidenceEntries = Object.entries(rec.evidence || {}).filter(
+                  ([key]) => !HIDDEN_EVIDENCE_KEYS.has(key)
+                );
 
-                    <span className="text-[11px] text-[#526B60]">
-                      Berlaku hingga:{' '}
-                      {formatDateTime(rec.valid_until)}
-                    </span>
-                  </div>
-
-                  {/* Title and Message */}
-                  <div className="space-y-1.5">
-                    <h3 className="text-lg font-bold text-[#123C32] tracking-tight">
-                      {rec.title}
-                    </h3>
-                    <p className="text-sm text-[#123C32] font-medium leading-relaxed">
-                      {rec.message}
-                    </p>
-                  </div>
-
-                  {/* Explanation Callout */}
-                  <div className="p-4 rounded-2xl bg-[#E8F5F1]/70 border border-emerald-100 text-xs text-[#123C32] leading-relaxed">
-                    <span className="font-bold block text-[11px] uppercase tracking-wider text-[#138F78] mb-1">
-                      Mengapa rekomendasi ini penting
-                    </span>
-                    {rec.explanation}
-                  </div>
-
-                  {/* Evidence Disclosure Accordion */}
-                  <div className="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50/50">
-                    <button
-                      type="button"
-                      onClick={() => toggleEvidence(rec.id)}
-                      className="w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold text-[#123C32] hover:bg-slate-100/70 transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        <ShieldIcon className="w-4 h-4 text-[#138F78]" />
-                        <span>Bukti & Parameter Terverifikasi</span>
-                        <span className="text-[10px] font-normal text-slate-500">
-                          ({evidenceKeys.length} parameter terverifikasi)
+                return (
+                  <div
+                    key={rec.id}
+                    className="bg-white rounded-3xl border border-border hover:border-emerald-300/60 p-6 sm:p-7 shadow-soft-xs transition-all space-y-5"
+                  >
+                    {/* Top Metadata */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${getPriorityBadgeClass(
+                            rec.priority
+                          )}`}
+                        >
+                          Prioritas {translatePriority(rec.priority)}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 text-[#123C32] text-[11px] font-semibold border border-emerald-200">
+                          {translateCategory(rec.category)}
+                        </span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-lg text-[11px] font-semibold border ${getStatusBadgeClass(
+                            rec.status
+                          )}`}
+                        >
+                          {translateStatus(rec.status)}
                         </span>
                       </div>
-                      <ChevronDownIcon
-                        className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
-                          isExpanded ? 'rotate-180 text-[#138F78]' : ''
-                        }`}
-                      />
-                    </button>
 
-                    {isExpanded && (
-                      <div className="p-4 border-t border-slate-200 bg-white text-xs space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {evidenceKeys.map((key) => {
-                            const val = rec.evidence[key];
-                            const formattedKey = key
-                              .replace(/_/g, ' ')
-                              .replace(/\b\w/g, (c) => c.toUpperCase());
-                            const formattedVal =
-                              typeof val === 'object' && val !== null
-                                ? JSON.stringify(val)
-                                : String(val);
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#526B60]">
+                        <span className="inline-flex items-center gap-1">
+                          <ClockIcon className="w-3.5 h-3.5 text-slate-400" />
+                          Dibuat: {formatDateTime(rec.created_at)}
+                        </span>
+                        <span>Berlaku hingga: {formatDateTime(rec.valid_until)}</span>
+                      </div>
+                    </div>
 
-                            return (
-                              <div
-                                key={key}
-                                className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex flex-col justify-between"
-                              >
-                                <span className="text-[10px] font-semibold text-slate-500">
-                                  {formattedKey}
-                                </span>
-                                <span className="text-xs font-mono font-bold text-[#123C32] mt-0.5 break-all">
-                                  {formattedVal}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                        <p className="text-[10px] text-slate-400 leading-relaxed border-t border-slate-100 pt-2">
-                          Periode evaluasi:{' '}
-                          {formatDate(rec.evaluation_period_start)} –{' '}
-                          {formatDate(rec.evaluation_period_end)} (Kunci:{' '}
-                          <code className="font-mono text-[9px] bg-slate-100 px-1 py-0.5 rounded">
-                            {rec.evaluation_key}
-                          </code>
-                          )
-                        </p>
+                    {/* Title & Message */}
+                    <div className="space-y-1.5">
+                      <h3 className="text-lg font-bold text-[#123C32] tracking-tight">
+                        {rec.title}
+                      </h3>
+                      <p className="text-sm text-[#123C32] font-medium leading-relaxed">
+                        {rec.message}
+                      </p>
+                    </div>
+
+                    {/* Reason Callout */}
+                    <div className="p-4 rounded-2xl bg-[#E8F5F1]/70 border border-emerald-100 text-xs text-[#123C32] leading-relaxed">
+                      <span className="font-bold block text-[11px] uppercase tracking-wider text-[#138F78] mb-1">
+                        Alasan Rekomendasi Diberikan
+                      </span>
+                      {rec.explanation}
+                    </div>
+
+                    {/* Supporting Data */}
+                    {evidenceEntries.length > 0 && (
+                      <div className="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50/50">
+                        <button
+                          type="button"
+                          onClick={() => toggleEvidence(rec.id)}
+                          className="w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold text-[#123C32] hover:bg-slate-100/70 transition-colors cursor-pointer"
+                        >
+                          <span>Data Pendukung dari Catatan Anda ({evidenceEntries.length})</span>
+                          <ChevronDownIcon
+                            className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                              isExpanded ? 'rotate-180 text-[#138F78]' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {isExpanded && (
+                          <div className="p-4 border-t border-slate-200 bg-white text-xs">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {evidenceEntries.map(([key, val]) => {
+                                const label =
+                                  EVIDENCE_LABEL_MAP[key] ||
+                                  key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+                                return (
+                                  <div
+                                    key={key}
+                                    className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex flex-col justify-between"
+                                  >
+                                    <span className="text-[10px] font-semibold text-slate-500">
+                                      {label}
+                                    </span>
+                                    <span className="text-xs font-bold text-[#123C32] mt-0.5 break-words">
+                                      {formatEvidenceValue(val)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
-                  </div>
 
-                  {/* Actions Footer */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-                    <div className="flex items-center gap-2">
-                      {rec.action_route && (
-                        <Link
-                          to={rec.action_route}
-                          className="inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#138F78] hover:bg-[#123C32] transition-colors shadow-soft-xs"
+                    {/* Actions */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                      <div>
+                        {rec.action_route && (
+                          <Link
+                            to={rec.action_route}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#138F78] hover:bg-[#123C32] transition-colors shadow-soft-xs"
+                          >
+                            <span>{rec.action_label || 'Tindak Lanjuti'}</span>
+                            <ArrowRightIcon className="w-3.5 h-3.5" />
+                          </Link>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleStatusUpdate(rec.id, 'completed')}
+                          className="text-xs font-bold text-emerald-800 border-emerald-300 hover:bg-emerald-50 cursor-pointer"
                         >
-                          {rec.action_label || 'Ambil Tindakan'}
-                        </Link>
-                      )}
-                    </div>
+                          <CheckIcon className="w-3.5 h-3.5 mr-1 text-[#138F78]" />
+                          Tandai Selesai
+                        </Button>
 
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleStatusUpdate(rec.id, 'completed')}
-                        className="text-xs font-bold text-emerald-800 border-emerald-300 hover:bg-emerald-50 cursor-pointer"
-                      >
-                        <CheckIcon className="w-3.5 h-3.5 mr-1 text-[#138F78]" />
-                        Tandai Selesai
-                      </Button>
-
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleStatusUpdate(rec.id, 'dismissed')}
-                        className="text-xs font-semibold text-slate-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
-                      >
-                        <CloseIcon className="w-3.5 h-3.5 mr-1" />
-                        Abaikan (48 Jam)
-                      </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleStatusUpdate(rec.id, 'dismissed')}
+                          className="text-xs font-semibold text-slate-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <CloseIcon className="w-3.5 h-3.5 mr-1" />
+                          Abaikan (48 Jam)
+                        </Button>
+                      </div>
                     </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : filteredHistory.length === 0 ? (
+          <div className="bg-white rounded-3xl border border-dashed border-border p-12 text-center space-y-2 shadow-soft-xs">
+            <h3 className="text-base font-bold text-[#123C32]">Belum Ada Riwayat Rekomendasi</h3>
+            <p className="text-xs text-[#526B60] max-w-md mx-auto leading-relaxed">
+              {selectedCategory === 'all'
+                ? 'Rekomendasi yang telah Anda selesaikan, abaikan, atau berakhir masa berlakunya akan tersimpan otomatis di sini.'
+                : `Belum ada riwayat rekomendasi dalam kategori "${selectedCategory}".`}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredHistory.map((rec) => (
+              <div
+                key={rec.id}
+                className="bg-white rounded-2xl border border-border p-5 shadow-soft-xs space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 text-[#123C32] text-[11px] font-semibold border border-emerald-200">
+                      {translateCategory(rec.category)}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${getStatusBadgeClass(
+                        rec.status
+                      )}`}
+                    >
+                      {translateStatus(rec.status)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#526B60]">
+                    <span>Dibuat: {formatDateTime(rec.created_at)}</span>
+                    <span>Diperbarui: {formatDateTime(rec.updated_at)}</span>
                   </div>
                 </div>
-              );
-            })}
+
+                <div className="space-y-1">
+                  <h3 className="text-base font-bold text-[#123C32]">{rec.title}</h3>
+                  <p className="text-xs sm:text-sm text-[#526B60] leading-relaxed">{rec.message}</p>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs text-slate-700 leading-relaxed">
+                  <span className="font-semibold text-[#123C32]">Alasan: </span>
+                  {rec.explanation}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>
     </DashboardTemplate>
   );
 }
-

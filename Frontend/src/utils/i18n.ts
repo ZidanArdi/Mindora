@@ -369,8 +369,159 @@ export function translateCategory(category?: string): string {
       return 'Kesehatan';
     case 'holiday trip':
       return 'Liburan';
+    case 'task prioritization':
+    case 'tugas & tenggat':
+      return 'Tugas & Tenggat';
+    case 'study consistency':
+    case 'konsistensi belajar':
+      return 'Konsistensi Belajar';
+    case 'sleep hygiene & rest':
+    case 'tidur & istirahat':
+      return 'Tidur & Istirahat';
+    case 'break management & recovery':
+    case 'jeda & pemulihan':
+      return 'Jeda & Pemulihan';
+    case 'lifestyle balance':
+    case 'gaya hidup':
+      return 'Gaya Hidup';
+    case 'productivity score':
+    case 'skor produktivitas':
+      return 'Skor Produktivitas';
     default:
       return category;
+  }
+}
+
+export interface ScoreCategoryStyle {
+  category: string;
+  categoryKey: string;
+  rangeLabel: string;
+  meaning: string;
+  badgeClass: string;
+  darkBadgeClass: string;
+  accentTextClass: string;
+}
+
+export const SCORE_CATEGORIES: Array<{
+  key: string;
+  label: string;
+  range: string;
+  meaning: string;
+}> = [
+  {
+    key: 'very_high',
+    label: 'Sangat Tinggi',
+    range: '80–100',
+    meaning: 'Pola belajar, istirahat, dan kendali distraksi berada pada kondisi sangat mendukung.',
+  },
+  {
+    key: 'good',
+    label: 'Baik',
+    range: '65–79',
+    meaning: 'Ritme belajar sudah seimbang, masih ada ruang meningkatkan konsistensi.',
+  },
+  {
+    key: 'fair',
+    label: 'Cukup',
+    range: '50–64',
+    meaning: 'Produktivitas berada di tingkat menengah dengan satu atau dua kebiasaan penahan.',
+  },
+  {
+    key: 'needs_attention',
+    label: 'Perlu Perhatian',
+    range: '35–49',
+    meaning: 'Beberapa kebiasaan utama sedang menekan estimasi produktivitas.',
+  },
+  {
+    key: 'low',
+    label: 'Rendah',
+    range: '1–34',
+    meaning: 'Pola aktivitas dan kebiasaan menunjukkan ketimpangan yang perlu segera dipulihkan.',
+  },
+];
+
+export function getScoreCategoryPresentation(
+  score: number,
+  backendCategory?: string,
+  backendKey?: string,
+  backendRange?: string,
+  backendMeaning?: string
+): ScoreCategoryStyle {
+  let key = backendKey;
+  let label = backendCategory;
+  let range = backendRange;
+  let meaning = backendMeaning;
+
+  if (!key || !label || !range || !meaning) {
+    if (score >= 80) {
+      key = 'very_high';
+    } else if (score >= 65) {
+      key = 'good';
+    } else if (score >= 50) {
+      key = 'fair';
+    } else if (score >= 35) {
+      key = 'needs_attention';
+    } else {
+      key = 'low';
+    }
+    const found = SCORE_CATEGORIES.find((c) => c.key === key) || SCORE_CATEGORIES[2];
+    label = label || found.label;
+    range = range || found.range;
+    meaning = meaning || found.meaning;
+  }
+
+  switch (key) {
+    case 'very_high':
+      return {
+        category: label,
+        categoryKey: key,
+        rangeLabel: range,
+        meaning,
+        badgeClass: 'bg-emerald-100 text-[#123C32] border-emerald-300',
+        darkBadgeClass: 'bg-emerald-400/20 text-emerald-200 border-emerald-400/30',
+        accentTextClass: 'text-emerald-400',
+      };
+    case 'good':
+      return {
+        category: label,
+        categoryKey: key,
+        rangeLabel: range,
+        meaning,
+        badgeClass: 'bg-teal-100 text-teal-900 border-teal-300',
+        darkBadgeClass: 'bg-teal-400/20 text-teal-200 border-teal-400/30',
+        accentTextClass: 'text-teal-300',
+      };
+    case 'fair':
+      return {
+        category: label,
+        categoryKey: key,
+        rangeLabel: range,
+        meaning,
+        badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+        darkBadgeClass: 'bg-amber-400/20 text-amber-200 border-amber-400/30',
+        accentTextClass: 'text-amber-300',
+      };
+    case 'needs_attention':
+      return {
+        category: label,
+        categoryKey: key,
+        rangeLabel: range,
+        meaning,
+        badgeClass: 'bg-orange-100 text-orange-900 border-orange-300',
+        darkBadgeClass: 'bg-orange-400/20 text-orange-200 border-orange-400/30',
+        accentTextClass: 'text-orange-300',
+      };
+    case 'low':
+    default:
+      return {
+        category: label,
+        categoryKey: key,
+        rangeLabel: range,
+        meaning,
+        badgeClass: 'bg-rose-100 text-rose-900 border-rose-300',
+        darkBadgeClass: 'bg-rose-400/20 text-rose-200 border-rose-400/30',
+        accentTextClass: 'text-rose-300',
+      };
   }
 }
 

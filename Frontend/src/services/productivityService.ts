@@ -502,6 +502,7 @@ export const productivityService = {
     return (
       data.data || {
         items: [],
+        history: [],
         total: 0,
         user_data_tier: 'cold_start',
         generated_at: new Date().toISOString(),

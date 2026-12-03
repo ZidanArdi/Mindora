@@ -17,7 +17,7 @@ import type {
   UserProfile,
 } from '../../types';
 import { useAuth } from '../../hooks';
-import { formatDateTime } from '../../utils/i18n';
+import { formatDateTime, formatTargetDate, getScoreCategoryPresentation } from '../../utils/i18n';
 
 type PeriodPreset = '7d' | '30d' | 'custom';
 
@@ -332,16 +332,16 @@ export default function ReportsPage() {
         <div className="no-print flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-border pb-5">
           <div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-nature-mint text-primary">
-                Fase 4.2 Laporan
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-nature-mint text-primary">
+                Ringkasan Laporan
               </span>
-              <span className="text-xs text-text-muted">Audit Eksekutif Produktivitas & Kebiasaan</span>
+              <span className="text-xs text-text-muted">Produktivitas & Kebiasaan Belajar</span>
             </div>
             <h1 className="text-2xl font-black text-primary-900 tracking-tight mt-1">
               Laporan Produktivitas
             </h1>
             <p className="text-sm text-text-secondary">
-              Laporan komprehensif yang dihitung murni dari sesi belajar terverifikasi, interval fokus, dan catatan kebiasaan harian.
+              Laporan terstruktur berdasarkan sesi belajar, interval fokus, tugas selesai, dan catatan kebiasaan harian Anda.
             </p>
           </div>
 
@@ -624,43 +624,94 @@ export default function ReportsPage() {
               </div>
             </div>
 
-            {/* ML Prediction Model Context Card (Clearly distinguished from observed activity) */}
-            <div className="p-5 rounded-2xl bg-gradient-to-r from-slate-900 to-[#123C32] text-white shadow-soft-sm page-break-inside-avoid">
-              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-400/20 text-emerald-300 border border-emerald-400/30">
-                      <SparklesIcon className="w-3 h-3 text-emerald-400" />
-                      Estimasi Model Statistik
-                    </span>
-                    <span className="text-[10px] font-mono text-white/60">
-                      {latestPrediction?.model_version || 'mindora-productivity-ridge-v1.0.0'}
-                    </span>
-                  </div>
-                  <h3 className="text-base font-bold text-white">
-                    Estimasi Trajektori Produktivitas
-                  </h3>
-                  <p className="text-xs text-white/70 max-w-2xl leading-relaxed">
-                    Hasil regresi statistik yang dievaluasi terhadap indikator kebiasaan. Metrik ini merupakan estimasi matematis yang terpisah secara tegas dari durasi belajar aktual dan log tugas.
-                  </p>
-                </div>
+            {/* Productivity Score & Interpretation Summary */}
+            {(() => {
+              const scoreStyle = latestPrediction
+                ? getScoreCategoryPresentation(
+                    latestPrediction.predicted_score,
+                    latestPrediction.interpretation?.category,
+                    latestPrediction.interpretation?.category_key,
+                    latestPrediction.interpretation?.range_label,
+                    latestPrediction.interpretation?.category_meaning
+                  )
+                : null;
+              const recordedFactors = (latestPrediction?.interpretation?.contributing_factors || []).filter(
+                (f) => f.is_recorded
+              );
 
-                <div className="flex items-center gap-4 bg-white/10 px-5 py-3 rounded-xl border border-white/10 shrink-0">
-                  <div className="text-right">
-                    <span className="text-[10px] uppercase font-bold text-white/70 block">
-                      {latestPrediction?.is_baseline ? 'Estimasi Awal' : 'Skor Terkalibrasi'}
-                    </span>
-                    <span className="text-xs text-emerald-300">
-                      {latestPrediction ? latestPrediction.prediction_date : 'Belum ada evaluasi model'}
-                    </span>
+              return (
+                <div className="p-5 rounded-2xl bg-gradient-to-r from-[#0F2F27] to-[#123C32] text-white shadow-soft-sm page-break-inside-avoid space-y-4">
+                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-400/20 text-emerald-300 border border-emerald-400/30">
+                          <SparklesIcon className="w-3 h-3 text-emerald-400" />
+                          Estimasi Skor Produktivitas
+                        </span>
+                        {scoreStyle && (
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${scoreStyle.darkBadgeClass}`}
+                          >
+                            {scoreStyle.category} ({scoreStyle.rangeLabel})
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-base font-bold text-white">
+                        {scoreStyle
+                          ? `Kategori ${scoreStyle.category} (${scoreStyle.rangeLabel})`
+                          : 'Interpretasi Skor Produktivitas (1–100)'}
+                      </h3>
+                      <p className="text-xs text-white/80 max-w-2xl leading-relaxed">
+                        {scoreStyle
+                          ? scoreStyle.meaning
+                          : 'Belum ada estimasi skor produktivitas yang dihitung. Hitung skor pada halaman Analitik untuk melihat interpretasinya di laporan.'}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-4 bg-white/10 px-5 py-3 rounded-xl border border-white/10 shrink-0">
+                      <div className="text-right">
+                        <span className="text-[10px] uppercase font-bold text-white/70 block">
+                          {latestPrediction?.is_baseline ? 'Sebagian Acuan' : 'Data Lengkap'}
+                        </span>
+                        <span className="text-xs text-emerald-300">
+                          {latestPrediction
+                            ? formatTargetDate(latestPrediction.prediction_date)
+                            : 'Belum dihitung'}
+                        </span>
+                      </div>
+                      <div className={`text-3xl font-black font-mono ${scoreStyle?.accentTextClass || 'text-emerald-400'}`}>
+                        {latestPrediction ? latestPrediction.predicted_score.toFixed(1) : '--'}
+                        <span className="text-sm font-normal text-white/50">/100</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-3xl font-black text-emerald-400 font-mono">
-                    {latestPrediction ? Math.round(latestPrediction.predicted_score) : '--'}
-                    <span className="text-sm font-normal text-white/50">/100</span>
-                  </div>
+
+                  {recordedFactors.length > 0 && (
+                    <div className="pt-3 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                      {recordedFactors.map((factor) => (
+                        <div key={factor.feature} className="p-2.5 rounded-xl bg-white/5 border border-white/10">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-white/75">{factor.label}</span>
+                            <span
+                              className={`font-bold ${
+                                factor.direction === 'positive'
+                                  ? 'text-emerald-300'
+                                  : factor.direction === 'negative'
+                                  ? 'text-amber-300'
+                                  : 'text-white/70'
+                              }`}
+                            >
+                              {factor.impact_points > 0 ? `+${factor.impact_points}` : factor.impact_points} poin
+                            </span>
+                          </div>
+                          <div className="font-bold text-white mt-0.5">{factor.value_display}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Daily Breakdown Activity Table */}
             <div className="p-6 rounded-2xl bg-white border border-border shadow-soft-xs space-y-4 page-break-inside-avoid">

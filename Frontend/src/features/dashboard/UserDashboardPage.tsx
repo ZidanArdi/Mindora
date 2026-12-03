@@ -17,6 +17,7 @@ import {
   formatTargetDate,
   translatePredictionState,
   translatePredictionDescription,
+  getScoreCategoryPresentation,
 } from '../../utils/i18n';
 
 export default function UserDashboardPage() {
@@ -234,10 +235,10 @@ export default function UserDashboardPage() {
             <div className="p-5 rounded-2xl bg-white border border-border shadow-soft-xs flex flex-col justify-between">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-text-secondary uppercase tracking-wider">
-                  Kalibrasi Kebiasaan
+                  Kebiasaan Harian
                 </span>
                 <Link to="/lifestyle" className="text-[11px] font-bold text-primary hover:underline inline-flex items-center gap-1">
-                  <span>Kalibrasi</span>
+                  <span>Catat</span>
                   <ArrowRightIcon className="w-3 h-3" />
                 </Link>
               </div>
@@ -245,7 +246,7 @@ export default function UserDashboardPage() {
                 {summary?.today_lifestyle_logged ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-[#123C32] text-xs font-bold border border-emerald-300">
                     <span className="w-2 h-2 rounded-full bg-[#138F78]" />
-                    Terkalibrasi Hari Ini
+                    Tercatat Hari Ini
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold border border-amber-300">
@@ -256,7 +257,7 @@ export default function UserDashboardPage() {
               </div>
               <span className="text-[11px] text-[#526B60]">
                 {summary?.today_lifestyle_logged
-                  ? 'Semua 8 variabel tercatat'
+                  ? 'Semua 8 kebiasaan hari ini tersimpan'
                   : 'Catat tidur & waktu layar hari ini'}
               </span>
             </div>
@@ -374,47 +375,114 @@ export default function UserDashboardPage() {
             {/* Right Column (4 cols): Prediction, Calendar & Focus Quickstart */}
             <div className="lg:col-span-4 space-y-6">
               {/* ML Productivity Estimate Quick Card */}
-              <div className="bg-gradient-to-br from-[#123C32] to-[#0A261F] text-white rounded-3xl p-5 shadow-soft-xs space-y-3">
-                <div className="flex items-center justify-between">
-                  <span
-                    className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                      latestPrediction?.is_baseline || latestPrediction?.prediction_state === 'baseline'
-                        ? 'bg-amber-400/20 text-amber-300'
-                        : 'bg-white/10 text-emerald-300'
-                    }`}
-                  >
-                    {translatePredictionState(
-                      latestPrediction?.prediction_state,
-                      latestPrediction?.state_label
-                    )}
-                  </span>
-                  <span className="text-[10px] font-mono text-white/60">Ridge v1.0.0</span>
-                </div>
-                <div className="flex items-baseline justify-between pt-1">
-                  <div>
-                    <div className="text-3xl font-black text-emerald-400">
-                      {latestPrediction ? Math.round(latestPrediction.predicted_score) : '--'}
-                      <span className="text-sm font-normal text-white/50">/100</span>
+              {(() => {
+                const scoreStyle = latestPrediction
+                  ? getScoreCategoryPresentation(
+                      latestPrediction.predicted_score,
+                      latestPrediction.interpretation?.category,
+                      latestPrediction.interpretation?.category_key,
+                      latestPrediction.interpretation?.range_label,
+                      latestPrediction.interpretation?.category_meaning
+                    )
+                  : null;
+                const topFactors = (latestPrediction?.interpretation?.contributing_factors || [])
+                  .filter((f) => f.is_recorded)
+                  .slice(0, 2);
+                const topSuggestion = latestPrediction?.interpretation?.action_suggestions?.[0];
+
+                return (
+                  <div className="bg-gradient-to-br from-[#123C32] to-[#0A261F] text-white rounded-3xl p-5 shadow-soft-xs space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                          latestPrediction?.is_baseline || latestPrediction?.prediction_state === 'baseline'
+                            ? 'bg-amber-400/20 text-amber-300'
+                            : 'bg-white/10 text-emerald-300'
+                        }`}
+                      >
+                        {translatePredictionState(
+                          latestPrediction?.prediction_state,
+                          latestPrediction?.state_label
+                        )}
+                      </span>
+                      {scoreStyle && (
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${scoreStyle.darkBadgeClass}`}
+                        >
+                          {scoreStyle.category} ({scoreStyle.rangeLabel})
+                        </span>
+                      )}
                     </div>
-                    <span className="text-[11px] text-white/70 block mt-0.5">
-                      {latestPrediction ? `Untuk ${formatTargetDate(latestPrediction.prediction_date)}` : 'Belum ada estimasi hari ini'}
-                    </span>
+
+                    <div className="flex items-baseline justify-between pt-1">
+                      <div>
+                        <div className={`text-3xl font-black ${scoreStyle?.accentTextClass || 'text-emerald-400'}`}>
+                          {latestPrediction ? latestPrediction.predicted_score.toFixed(1) : '--'}
+                          <span className="text-sm font-normal text-white/50">/100</span>
+                        </div>
+                        <span className="text-[11px] text-white/70 block mt-0.5">
+                          {latestPrediction
+                            ? `Estimasi untuk ${formatTargetDate(latestPrediction.prediction_date)}`
+                            : 'Belum ada estimasi hari ini'}
+                        </span>
+                      </div>
+                      <Link
+                        to="/analytics"
+                        className="text-xs font-bold text-emerald-300 hover:text-white transition-colors inline-flex items-center gap-1"
+                      >
+                        <span>Detail Skor</span>
+                        <ArrowRightIcon className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
+
+                    {scoreStyle ? (
+                      <p className="text-[11px] text-white/85 leading-relaxed">
+                        {scoreStyle.meaning}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-white/70 leading-relaxed">
+                        {translatePredictionDescription(
+                          latestPrediction?.state_description,
+                          latestPrediction?.prediction_state
+                        )}
+                      </p>
+                    )}
+
+                    {topFactors.length > 0 && (
+                      <div className="space-y-1 pt-2 border-t border-white/10">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-white/60 block">
+                          Faktor Utama
+                        </span>
+                        {topFactors.map((factor) => (
+                          <div key={factor.feature} className="flex items-center justify-between text-[11px]">
+                            <span className="text-white/85">
+                              {factor.label} ({factor.value_display})
+                            </span>
+                            <span
+                              className={`font-bold ${
+                                factor.direction === 'positive'
+                                  ? 'text-emerald-300'
+                                  : factor.direction === 'negative'
+                                  ? 'text-amber-300'
+                                  : 'text-white/70'
+                              }`}
+                            >
+                              {factor.impact_points > 0 ? `+${factor.impact_points}` : factor.impact_points} poin
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {topSuggestion && (
+                      <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] text-emerald-100 leading-snug">
+                        <span className="font-bold text-emerald-300">Saran: </span>
+                        {topSuggestion}
+                      </div>
+                    )}
                   </div>
-                  <Link
-                    to="/analytics"
-                    className="text-xs font-bold text-emerald-300 hover:text-white transition-colors inline-flex items-center gap-1"
-                  >
-                    <span>Analitik Lengkap</span>
-                    <ArrowRightIcon className="w-3.5 h-3.5" />
-                  </Link>
-                </div>
-                <p className="text-[10px] text-white/60 border-t border-white/10 pt-2 leading-relaxed">
-                  {translatePredictionDescription(
-                    latestPrediction?.state_description,
-                    latestPrediction?.prediction_state
-                  )}
-                </p>
-              </div>
+                );
+              })()}
 
               <CalendarWidget />
               <FocusTimerWidget />

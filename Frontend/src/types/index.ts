@@ -244,6 +244,27 @@ export interface ProductivityChartData {
 // Phase 3: Machine Learning & Productivity Analytics Types
 // =============================================================================
 
+export interface ScoreContributingFactor {
+  feature: string;
+  label: string;
+  value_display: string;
+  impact_points: number;
+  direction: 'positive' | 'negative' | 'neutral';
+  is_recorded: boolean;
+  summary: string;
+}
+
+export interface ScoreInterpretation {
+  score: number;
+  category: string;
+  category_key: 'very_high' | 'good' | 'fair' | 'needs_attention' | 'low' | string;
+  range_label: string;
+  category_meaning: string;
+  interpretation_basis: string;
+  contributing_factors: ScoreContributingFactor[];
+  action_suggestions: string[];
+}
+
 export interface ProductivityPrediction {
   id: string;
   user_id: string;
@@ -263,6 +284,7 @@ export interface ProductivityPrediction {
   state_description?: string;
   is_baseline?: boolean;
   unrecorded_features?: string[];
+  interpretation?: ScoreInterpretation;
 }
 
 export interface PredictionInput {
@@ -385,10 +407,22 @@ export interface RecommendationItem {
   updated_at: string;
 }
 
+export interface RecommendationSummary {
+  active_count: number;
+  completed_count: number;
+  dismissed_count: number;
+  expired_count: number;
+  invalidated_count: number;
+  total_count: number;
+}
+
 export interface RecommendationsResponse {
   items: RecommendationItem[];
+  history?: RecommendationItem[];
+  summary?: RecommendationSummary;
   total: number;
   user_data_tier: string;
+  latest_prediction?: ProductivityPrediction;
   generated_at: string;
 }
 
