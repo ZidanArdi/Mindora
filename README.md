@@ -7,7 +7,7 @@ Mindora adalah platform aplikasi produktivitas akademik mahasiswa yang menginteg
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS, Lucide Icons, Axios
 - **Backend:** Go (Golang 1.26.1), Fiber v2, GORM, PostgreSQL, JWT Authentication, RBAC
 - **Machine Learning:** Ridge Regression (L2-Regularized OLS) dievaluasi secara native di Go (runtime mandiri tanpa ketergantungan runtime Python)
-- **Database:** PostgreSQL (15 migrasi terkelola)
+- **Database:** PostgreSQL 
 
 ## Struktur Repositori
 
