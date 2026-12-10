@@ -76,3 +76,8 @@ cd ML
 python scripts/infer.py --study 4.0 --sleep 7.0 --phone 2.5 --stress 4.0
 ```
 *Catatan: Backend Go mengevaluasi model ML secara native tanpa memerlukan instalasi Python pada lingkungan produksi.*
+
+## Evaluasi LLM
+
+Evaluasi empiris layer LLM Mindora (harness, dataset, hasil preliminary, dan langkah lanjutan) didokumentasikan di
+[`ML/eval/HANDOFF.md`](ML/eval/HANDOFF.md).

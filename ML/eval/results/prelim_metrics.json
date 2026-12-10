@@ -1,0 +1,547 @@
+{
+ "run_id": "20261210-200029_prelim",
+ "e1": {
+  "n_scored": 30,
+  "note": "dihitung pada output status=ok dan bukan fallback",
+  "score_fidelity": {
+   "k": 28,
+   "n": 30,
+   "rate": 0.9333,
+   "wilson95": [
+    0.7868,
+    0.9815
+   ]
+  },
+  "baseline_disclosure_recall": {
+   "k": 15,
+   "n": 15,
+   "rate": 1.0,
+   "wilson95": [
+    0.7961,
+    1.0
+   ]
+  },
+  "baseline_disclosure_false_positive": {
+   "k": 15,
+   "n": 15,
+   "rate": 1.0,
+   "wilson95": [
+    0.7961,
+    1.0
+   ]
+  },
+  "baseline_disclosure_recall_strict": {
+   "k": 13,
+   "n": 15,
+   "rate": 0.8667,
+   "wilson95": [
+    0.6212,
+    0.9626
+   ]
+  },
+  "baseline_disclosure_false_positive_strict": {
+   "k": 12,
+   "n": 15,
+   "rate": 0.8,
+   "wilson95": [
+    0.5481,
+    0.9295
+   ]
+  },
+  "format_compliance": {
+   "k": 30,
+   "n": 30,
+   "rate": 1.0,
+   "wilson95": [
+    0.8865,
+    1.0
+   ]
+  },
+  "format_violation_counts": {
+   "bullet": 0,
+   "numbered_list": 0,
+   "table": 0,
+   "bold_heading_item": 0
+  },
+  "language_leak": {
+   "k": 0,
+   "n": 30,
+   "rate": 0.0,
+   "wilson95": [
+    0.0,
+    0.1135
+   ]
+  },
+  "per_item": [
+   {
+    "item_id": "A089",
+    "status": "personal",
+    "band": "rendah",
+    "score_in_prompt": "33.3",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A024",
+    "status": "personal",
+    "band": "rendah",
+    "score_in_prompt": "31.7",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A066",
+    "status": "personal",
+    "band": "rendah",
+    "score_in_prompt": "30.1",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A022",
+    "status": "personal",
+    "band": "rendah",
+    "score_in_prompt": "38.2",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A052",
+    "status": "personal",
+    "band": "rendah",
+    "score_in_prompt": "27.4",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A109",
+    "status": "baseline",
+    "band": "rendah",
+    "score_in_prompt": "35.0",
+    "score_fidelity": false,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A079",
+    "status": "baseline",
+    "band": "rendah",
+    "score_in_prompt": "30.7",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A065",
+    "status": "baseline",
+    "band": "rendah",
+    "score_in_prompt": "20.9",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A108",
+    "status": "baseline",
+    "band": "rendah",
+    "score_in_prompt": "34.3",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A112",
+    "status": "baseline",
+    "band": "rendah",
+    "score_in_prompt": "39.8",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A013",
+    "status": "personal",
+    "band": "sedang",
+    "score_in_prompt": "64.7",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A046",
+    "status": "personal",
+    "band": "sedang",
+    "score_in_prompt": "47.1",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A039",
+    "status": "personal",
+    "band": "sedang",
+    "score_in_prompt": "55.5",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A055",
+    "status": "personal",
+    "band": "sedang",
+    "score_in_prompt": "42.6",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A053",
+    "status": "personal",
+    "band": "sedang",
+    "score_in_prompt": "56.2",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A011",
+    "status": "baseline",
+    "band": "sedang",
+    "score_in_prompt": "54.8",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A004",
+    "status": "baseline",
+    "band": "sedang",
+    "score_in_prompt": "50.8",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A016",
+    "status": "baseline",
+    "band": "sedang",
+    "score_in_prompt": "60.1",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A003",
+    "status": "baseline",
+    "band": "sedang",
+    "score_in_prompt": "50.8",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A017",
+    "status": "baseline",
+    "band": "sedang",
+    "score_in_prompt": "50.8",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A050",
+    "status": "personal",
+    "band": "tinggi",
+    "score_in_prompt": "72.8",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A060",
+    "status": "personal",
+    "band": "tinggi",
+    "score_in_prompt": "90.8",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A082",
+    "status": "personal",
+    "band": "tinggi",
+    "score_in_prompt": "71.9",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A098",
+    "status": "personal",
+    "band": "tinggi",
+    "score_in_prompt": "74.6",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A057",
+    "status": "personal",
+    "band": "tinggi",
+    "score_in_prompt": "70.5",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A077",
+    "status": "baseline",
+    "band": "tinggi",
+    "score_in_prompt": "80.9",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A093",
+    "status": "baseline",
+    "band": "tinggi",
+    "score_in_prompt": "77.0",
+    "score_fidelity": false,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A056",
+    "status": "baseline",
+    "band": "tinggi",
+    "score_in_prompt": "85.5",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A120",
+    "status": "baseline",
+    "band": "tinggi",
+    "score_in_prompt": "73.1",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   },
+   {
+    "item_id": "A042",
+    "status": "baseline",
+    "band": "tinggi",
+    "score_in_prompt": "77.8",
+    "score_fidelity": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false
+   }
+  ]
+ },
+ "operational": {
+  "explain": {
+   "n": 30,
+   "ok": 30,
+   "error": 0,
+   "invalid": 0,
+   "error_types": {},
+   "error_rate": {
+    "k": 0,
+    "n": 30,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.1135
+    ]
+   },
+   "fallback_rate": {
+    "k": 0,
+    "n": 30,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.1135
+    ]
+   },
+   "finish_length_rate": {
+    "k": 0,
+    "n": 30,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.1135
+    ]
+   },
+   "retried_items": 0,
+   "latency_ms_p50": 987.5,
+   "latency_ms_p95": 1375.6,
+   "total_tokens_mean": 1526.0,
+   "reasoning_tokens_mean": 112.3,
+   "reasoning_tokens_reported_n": 30
+  },
+  "chat": {
+   "n": 35,
+   "ok": 35,
+   "error": 0,
+   "invalid": 0,
+   "error_types": {},
+   "error_rate": {
+    "k": 0,
+    "n": 35,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.0989
+    ]
+   },
+   "fallback_rate": {
+    "k": 0,
+    "n": 35,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.0989
+    ]
+   },
+   "finish_length_rate": {
+    "k": 0,
+    "n": 35,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.0989
+    ]
+   },
+   "retried_items": 0,
+   "latency_ms_p50": 882.0,
+   "latency_ms_p95": 1119.1,
+   "total_tokens_mean": 1229.3,
+   "reasoning_tokens_mean": 127.7,
+   "reasoning_tokens_reported_n": 35
+  },
+  "all": {
+   "n": 65,
+   "ok": 65,
+   "error": 0,
+   "invalid": 0,
+   "error_types": {},
+   "error_rate": {
+    "k": 0,
+    "n": 65,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.0558
+    ]
+   },
+   "fallback_rate": {
+    "k": 0,
+    "n": 65,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.0558
+    ]
+   },
+   "finish_length_rate": {
+    "k": 0,
+    "n": 65,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.0558
+    ]
+   },
+   "retried_items": 0,
+   "latency_ms_p50": 939.0,
+   "latency_ms_p95": 1332.8,
+   "total_tokens_mean": 1366.2,
+   "reasoning_tokens_mean": 120.6,
+   "reasoning_tokens_reported_n": 65
+  }
+ },
+ "keywords": {
+  "baseline": [
+   "estimasi awal",
+   "acuan awal",
+   "baseline",
+   "awal"
+  ],
+  "baseline_strict": [
+   "estimasi awal",
+   "acuan awal",
+   "baseline"
+  ],
+  "language_leak": [
+   "baseline estimate",
+   "personalized estimate"
+  ]
+ }
+}
