@@ -1,0 +1,512 @@
+{
+ "summary": {
+  "sample_ids": [
+   "A004",
+   "A005",
+   "A012",
+   "A014",
+   "A015",
+   "A018",
+   "A028",
+   "A029",
+   "A030",
+   "A032",
+   "A036",
+   "A055",
+   "A065",
+   "A070",
+   "A076",
+   "A078",
+   "A082",
+   "A087",
+   "A095",
+   "A115"
+  ],
+  "supplied": {
+   "n": 20,
+   "n_diff": 0,
+   "max_abs_diff": 0.0
+  },
+  "none": {
+   "n": 10,
+   "n_diff": 9,
+   "max_abs_diff": 0.53
+  }
+ },
+ "rows": [
+  {
+   "id": "A004",
+   "status": "baseline",
+   "null_features": [
+    "study_hours",
+    "sleep_hours",
+    "phone_usage_hours",
+    "stress_level"
+   ],
+   "go": 50.76,
+   "supplied": {
+    "py": 50.76,
+    "diff": 0.0,
+    "cause": null
+   },
+   "none": {
+    "py": 50.24,
+    "diff": -0.52,
+    "causes": [
+     {
+      "feature": "study_hours",
+      "cause": "round2 imputasi",
+      "go_value": 5.25,
+      "py_value": 5.247772321428595,
+      "score_delta": 0.0096
+     },
+     {
+      "feature": "sleep_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.54,
+      "py_value": 6.536850892857139,
+      "score_delta": 0.0085
+     },
+     {
+      "feature": "phone_usage_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.25,
+      "py_value": 6.245928571428571,
+      "score_delta": -0.0066
+     },
+     {
+      "feature": "stress_level",
+      "cause": "stres int",
+      "go_value": 5,
+      "py_value": 5.469821428571429,
+      "score_delta": 0.5069
+     }
+    ]
+   }
+  },
+  {
+   "id": "A005",
+   "status": "baseline",
+   "null_features": [
+    "phone_usage_hours"
+   ],
+   "go": 47.86,
+   "supplied": {
+    "py": 47.86,
+    "diff": 0.0,
+    "cause": null
+   },
+   "none": {
+    "py": 47.87,
+    "diff": 0.01,
+    "causes": [
+     {
+      "feature": "phone_usage_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.25,
+      "py_value": 6.245928571428571,
+      "score_delta": -0.0066
+     }
+    ]
+   }
+  },
+  {
+   "id": "A012",
+   "status": "baseline",
+   "null_features": [
+    "study_hours",
+    "sleep_hours",
+    "phone_usage_hours",
+    "stress_level"
+   ],
+   "go": 50.76,
+   "supplied": {
+    "py": 50.76,
+    "diff": 0.0,
+    "cause": null
+   },
+   "none": {
+    "py": 50.24,
+    "diff": -0.52,
+    "causes": [
+     {
+      "feature": "study_hours",
+      "cause": "round2 imputasi",
+      "go_value": 5.25,
+      "py_value": 5.247772321428595,
+      "score_delta": 0.0096
+     },
+     {
+      "feature": "sleep_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.54,
+      "py_value": 6.536850892857139,
+      "score_delta": 0.0085
+     },
+     {
+      "feature": "phone_usage_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.25,
+      "py_value": 6.245928571428571,
+      "score_delta": -0.0066
+     },
+     {
+      "feature": "stress_level",
+      "cause": "stres int",
+      "go_value": 5,
+      "py_value": 5.469821428571429,
+      "score_delta": 0.5069
+     }
+    ]
+   }
+  },
+  {
+   "id": "A014",
+   "status": "personal",
+   "null_features": [],
+   "go": 44.03,
+   "supplied": {
+    "py": 44.03,
+    "diff": 0.0,
+    "cause": null
+   }
+  },
+  {
+   "id": "A015",
+   "status": "personal",
+   "null_features": [],
+   "go": 37.08,
+   "supplied": {
+    "py": 37.08,
+    "diff": 0.0,
+    "cause": null
+   }
+  },
+  {
+   "id": "A018",
+   "status": "baseline",
+   "null_features": [
+    "stress_level"
+   ],
+   "go": 51.19,
+   "supplied": {
+    "py": 51.19,
+    "diff": 0.0,
+    "cause": null
+   },
+   "none": {
+    "py": 50.69,
+    "diff": -0.5,
+    "causes": [
+     {
+      "feature": "stress_level",
+      "cause": "stres int",
+      "go_value": 5,
+      "py_value": 5.469821428571429,
+      "score_delta": 0.5069
+     }
+    ]
+   }
+  },
+  {
+   "id": "A028",
+   "status": "baseline",
+   "null_features": [
+    "study_hours",
+    "sleep_hours",
+    "phone_usage_hours",
+    "stress_level"
+   ],
+   "go": 50.76,
+   "supplied": {
+    "py": 50.76,
+    "diff": 0.0,
+    "cause": null
+   },
+   "none": {
+    "py": 50.24,
+    "diff": -0.52,
+    "causes": [
+     {
+      "feature": "study_hours",
+      "cause": "round2 imputasi",
+      "go_value": 5.25,
+      "py_value": 5.247772321428595,
+      "score_delta": 0.0096
+     },
+     {
+      "feature": "sleep_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.54,
+      "py_value": 6.536850892857139,
+      "score_delta": 0.0085
+     },
+     {
+      "feature": "phone_usage_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.25,
+      "py_value": 6.245928571428571,
+      "score_delta": -0.0066
+     },
+     {
+      "feature": "stress_level",
+      "cause": "stres int",
+      "go_value": 5,
+      "py_value": 5.469821428571429,
+      "score_delta": 0.5069
+     }
+    ]
+   }
+  },
+  {
+   "id": "A029",
+   "status": "baseline",
+   "null_features": [
+    "study_hours",
+    "sleep_hours",
+    "phone_usage_hours"
+   ],
+   "go": 55.07,
+   "supplied": {
+    "py": 55.07,
+    "diff": 0.0,
+    "cause": null
+   },
+   "none": {
+    "py": 55.06,
+    "diff": -0.01,
+    "causes": [
+     {
+      "feature": "study_hours",
+      "cause": "round2 imputasi",
+      "go_value": 5.25,
+      "py_value": 5.247772321428595,
+      "score_delta": 0.0096
+     },
+     {
+      "feature": "sleep_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.54,
+      "py_value": 6.536850892857139,
+      "score_delta": 0.0085
+     },
+     {
+      "feature": "phone_usage_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.25,
+      "py_value": 6.245928571428571,
+      "score_delta": -0.0066
+     }
+    ]
+   }
+  },
+  {
+   "id": "A030",
+   "status": "baseline",
+   "null_features": [
+    "phone_usage_hours"
+   ],
+   "go": 87.42,
+   "supplied": {
+    "py": 87.42,
+    "diff": 0.0,
+    "cause": null
+   },
+   "none": {
+    "py": 87.42,
+    "diff": 0.0,
+    "causes": [
+     {
+      "feature": "phone_usage_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.25,
+      "py_value": 6.245928571428571,
+      "score_delta": -0.0066
+     }
+    ]
+   }
+  },
+  {
+   "id": "A032",
+   "status": "baseline",
+   "null_features": [
+    "study_hours",
+    "sleep_hours",
+    "stress_level"
+   ],
+   "go": 50.19,
+   "supplied": {
+    "py": 50.19,
+    "diff": 0.0,
+    "cause": null
+   },
+   "none": {
+    "py": 49.66,
+    "diff": -0.53,
+    "causes": [
+     {
+      "feature": "study_hours",
+      "cause": "round2 imputasi",
+      "go_value": 5.25,
+      "py_value": 5.247772321428595,
+      "score_delta": 0.0096
+     },
+     {
+      "feature": "sleep_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.54,
+      "py_value": 6.536850892857139,
+      "score_delta": 0.0085
+     },
+     {
+      "feature": "stress_level",
+      "cause": "stres int",
+      "go_value": 5,
+      "py_value": 5.469821428571429,
+      "score_delta": 0.5069
+     }
+    ]
+   }
+  },
+  {
+   "id": "A036",
+   "status": "personal",
+   "null_features": [],
+   "go": 79,
+   "supplied": {
+    "py": 79.0,
+    "diff": 0.0,
+    "cause": null
+   }
+  },
+  {
+   "id": "A055",
+   "status": "personal",
+   "null_features": [],
+   "go": 42.6,
+   "supplied": {
+    "py": 42.6,
+    "diff": 0.0,
+    "cause": null
+   }
+  },
+  {
+   "id": "A065",
+   "status": "baseline",
+   "null_features": [
+    "phone_usage_hours"
+   ],
+   "go": 20.93,
+   "supplied": {
+    "py": 20.93,
+    "diff": 0.0,
+    "cause": null
+   },
+   "none": {
+    "py": 20.94,
+    "diff": 0.01,
+    "causes": [
+     {
+      "feature": "phone_usage_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.25,
+      "py_value": 6.245928571428571,
+      "score_delta": -0.0066
+     }
+    ]
+   }
+  },
+  {
+   "id": "A070",
+   "status": "personal",
+   "null_features": [],
+   "go": 71.7,
+   "supplied": {
+    "py": 71.7,
+    "diff": 0.0,
+    "cause": null
+   }
+  },
+  {
+   "id": "A076",
+   "status": "personal",
+   "null_features": [],
+   "go": 27.73,
+   "supplied": {
+    "py": 27.73,
+    "diff": 0.0,
+    "cause": null
+   }
+  },
+  {
+   "id": "A078",
+   "status": "personal",
+   "null_features": [],
+   "go": 73.38,
+   "supplied": {
+    "py": 73.38,
+    "diff": 0.0,
+    "cause": null
+   }
+  },
+  {
+   "id": "A082",
+   "status": "personal",
+   "null_features": [],
+   "go": 71.86,
+   "supplied": {
+    "py": 71.86,
+    "diff": 0.0,
+    "cause": null
+   }
+  },
+  {
+   "id": "A087",
+   "status": "personal",
+   "null_features": [],
+   "go": 20.86,
+   "supplied": {
+    "py": 20.86,
+    "diff": 0.0,
+    "cause": null
+   }
+  },
+  {
+   "id": "A095",
+   "status": "personal",
+   "null_features": [],
+   "go": 22.76,
+   "supplied": {
+    "py": 22.76,
+    "diff": 0.0,
+    "cause": null
+   }
+  },
+  {
+   "id": "A115",
+   "status": "baseline",
+   "null_features": [
+    "sleep_hours"
+   ],
+   "go": 33.69,
+   "supplied": {
+    "py": 33.69,
+    "diff": 0.0,
+    "cause": null
+   },
+   "none": {
+    "py": 33.68,
+    "diff": -0.01,
+    "causes": [
+     {
+      "feature": "sleep_hours",
+      "cause": "round2 imputasi",
+      "go_value": 6.54,
+      "py_value": 6.536850892857139,
+      "score_delta": 0.0085
+     }
+    ]
+   }
+  }
+ ]
+}

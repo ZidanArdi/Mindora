@@ -50,3 +50,7 @@ ML/outputs/*
 .DS_Store
 Thumbs.db
 
+
+# LLM evaluation (ML/eval): raw runs stay local; datasets are JSONL, never CSV
+ML/**/datasets/*.csv
+.pytest_cache/

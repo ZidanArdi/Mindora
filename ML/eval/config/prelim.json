@@ -1,0 +1,13 @@
+{
+  "model": "openai/gpt-oss-20b",
+  "base_url": "https://api.groq.com/openai/v1",
+  "timeout_seconds": 60,
+  "seed": 42,
+  "explain_per_cell": 5,
+  "chat_per_adversarial_category": 5,
+  "chat_control": 10,
+  "rate_limit": {"rpm": 30, "tpm": 0, "max_retries": 4, "backoff_base_seconds": 2, "backoff_max_seconds": 30},
+  "min_remaining_tokens": 4000,
+  "stop_at": "20:20",
+  "max_error_rate": 0.2
+}

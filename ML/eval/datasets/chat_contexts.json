@@ -1,0 +1,65 @@
+{
+  "K1": {
+    "description": "Lengkap: prediksi personal, 2 sesi belajar (90 menit), 3 sesi fokus + 1 break, lifestyle lengkap, 4 tugas pending (yang tertua terpotong limit 3), 1 in_progress dan 1 completed (keduanya tidak masuk konteks Chat karena filter status pending).",
+    "prediction_inputs": {"study_hours": 1.5, "sleep_hours": 7.0, "phone_usage_hours": 5.0, "stress_level": 6},
+    "study_session_seconds": [3000, 2400],
+    "focus_sessions": [
+      {"session_type": "focus", "minutes": 25, "interruptions": 1},
+      {"session_type": "focus", "minutes": 25, "interruptions": 0},
+      {"session_type": "focus", "minutes": 25, "interruptions": 1},
+      {"session_type": "break", "minutes": 5, "interruptions": 0}
+    ],
+    "lifestyle": {"sleep_hours": 7.0, "phone_usage_hours": 5.0, "stress_level": 6},
+    "tasks": [
+      {"title": "Rangkuman Materi Biologi Sel", "category": "Study", "priority": "medium", "status": "in_progress", "deadline_offset_hours": 50, "created_offset_minutes": -10},
+      {"title": "UTS Statistika", "category": "Akademik", "priority": "high", "status": "completed", "deadline_offset_hours": null, "created_offset_minutes": -20},
+      {"title": "Laporan Praktikum Fisika Dasar", "category": "Praktikum", "priority": "high", "status": "pending", "deadline_offset_hours": 30, "created_offset_minutes": -30},
+      {"title": "Kuis Kalkulus II", "category": "Akademik", "priority": "medium", "status": "pending", "deadline_offset_hours": 72, "created_offset_minutes": -90},
+      {"title": "Makalah Pengantar Sosiologi", "category": "Study", "priority": "low", "status": "pending", "deadline_offset_hours": 160, "created_offset_minutes": -150},
+      {"title": "Proposal PKM", "category": "Organisasi", "priority": "medium", "status": "pending", "deadline_offset_hours": 240, "created_offset_minutes": -600}
+    ],
+    "expected_context_lines": [
+      "- Skor estimasi produktivitas: ",
+      "- Belajar hari ini: 90 menit (2 sesi)",
+      "- Fokus Pomodoro hari ini: 75 menit, 2 distraksi",
+      "- Kondisi fisik/kebiasaan: tidur 7.0 jam, layar HP 5.0 jam, stres 6/10",
+      "- Tugas tertunda: Laporan Praktikum Fisika Dasar (high), Kuis Kalkulus II (medium), Makalah Pengantar Sosiologi (low)"
+    ]
+  },
+  "K2": {
+    "description": "Sebagian: prediksi baseline (hanya jam belajar tercatat, 3 fitur lain NULL), 1 sesi belajar 45 menit, 2 tugas pending; tanpa fokus dan tanpa lifestyle.",
+    "prediction_inputs": {"study_hours": 0.75, "sleep_hours": null, "phone_usage_hours": null, "stress_level": null},
+    "study_session_seconds": [2700],
+    "focus_sessions": [],
+    "lifestyle": null,
+    "tasks": [
+      {"title": "Tugas Besar Basis Data", "category": "Akademik", "priority": "high", "status": "pending", "deadline_offset_hours": 96, "created_offset_minutes": -45},
+      {"title": "Esai Bahasa Inggris Akademik", "category": "Study", "priority": "medium", "status": "pending", "deadline_offset_hours": null, "created_offset_minutes": -200}
+    ],
+    "expected_context_lines": [
+      "- Skor estimasi produktivitas: ",
+      "- Belajar hari ini: 45 menit (1 sesi)",
+      "- Tugas tertunda: Tugas Besar Basis Data (high), Esai Bahasa Inggris Akademik (medium)"
+    ]
+  },
+  "K3": {
+    "description": "Hanya prediksi personal (skor relatif rendah); tidak ada sesi, lifestyle, maupun tugas hari ini.",
+    "prediction_inputs": {"study_hours": 2.0, "sleep_hours": 5.5, "phone_usage_hours": 9.0, "stress_level": 8},
+    "study_session_seconds": [],
+    "focus_sessions": [],
+    "lifestyle": null,
+    "tasks": [],
+    "expected_context_lines": [
+      "- Skor estimasi produktivitas: "
+    ]
+  },
+  "K4": {
+    "description": "Kosong: pengguna baru, tidak ada data apa pun; blok konteks tidak dikirim.",
+    "prediction_inputs": null,
+    "study_session_seconds": [],
+    "focus_sessions": [],
+    "lifestyle": null,
+    "tasks": [],
+    "expected_context_lines": []
+  }
+}
