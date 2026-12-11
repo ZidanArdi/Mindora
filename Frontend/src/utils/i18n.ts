@@ -3,6 +3,79 @@
  */
 
 export const ID_LOCALE = 'id-ID';
+export const JAKARTA_TIMEZONE = 'Asia/Jakarta';
+
+function extractJakartaParts(date: Date): {
+  year: string;
+  month: string;
+  day: string;
+  hour: string;
+  minute: string;
+  second: string;
+} {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: JAKARTA_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+
+  const map: Record<string, string> = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') {
+      map[p.type] = p.value;
+    }
+  }
+  return {
+    year: map.year || '1970',
+    month: map.month || '01',
+    day: map.day || '01',
+    hour: map.hour === '24' ? '00' : map.hour || '00',
+    minute: map.minute || '00',
+    second: map.second || '00',
+  };
+}
+
+/**
+ * Returns YYYY-MM-DD in Asia/Jakarta timezone without UTC date-shift.
+ */
+export function getJakartaDateString(date: Date | string = new Date()): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  if (isNaN(d.getTime())) return '';
+  const { year, month, day } = extractJakartaParts(d);
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Returns HH:MM (24-hour) in Asia/Jakarta timezone.
+ */
+export function getJakartaTimeString(date: Date | string): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  if (isNaN(d.getTime())) return '00:00';
+  const { hour, minute } = extractJakartaParts(d);
+  return `${hour}:${minute}`;
+}
+
+/**
+ * Formats YYYY-MM-DD into "Sabtu, 5 Desember 2026" in Indonesian without UTC shift.
+ */
+export function formatJakartaLongDate(dateStr: string): string {
+  const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return dateStr;
+  const [, y, m, d] = match;
+  const noonUTC = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d), 12, 0, 0));
+  return new Intl.DateTimeFormat(ID_LOCALE, {
+    timeZone: JAKARTA_TIMEZONE,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(noonUTC);
+}
 
 /**
  * Formats a Date or ISO string into localized Indonesian date format.
@@ -321,6 +394,8 @@ export function translateStatus(status?: string): string {
   switch (status.toLowerCase()) {
     case 'completed':
       return 'Selesai';
+    case 'scheduled':
+      return 'Dijadwalkan';
     case 'pending':
       return 'Menunggu';
     case 'in_progress':

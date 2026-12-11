@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
+import { toast } from 'sonner';
 import { DashboardTemplate } from '../../components/templates';
 import {
   SparklesIcon,
@@ -8,23 +9,30 @@ import {
   ChevronDownIcon,
   ArrowRightIcon,
   ClockIcon,
+  CalendarIcon,
   Button,
 } from '../../components/atoms';
+import { MarkdownContent } from '../../components/molecules';
+import { AnalysisHistorySection } from './AnalysisHistorySection';
 import { productivityService } from '../../services/productivityService';
 import type {
   ProductivityPrediction,
   RecommendationItem,
   RecommendationPriority,
   RecommendationSummary,
+  CalendarEventType,
   UserProfile,
 } from '../../types';
 import { useAuth } from '../../hooks';
 import {
   formatDateTime,
+  formatTargetDate,
   translatePriority,
   translateCategory,
   translateStatus,
   getScoreCategoryPresentation,
+  getJakartaDateString,
+  JAKARTA_TIMEZONE,
 } from '../../utils/i18n';
 
 const SUPPORTED_CATEGORIES = [
@@ -117,13 +125,28 @@ export default function RecommendationsPage() {
   const [history, setHistory] = useState<RecommendationItem[]>([]);
   const [summary, setSummary] = useState<RecommendationSummary | null>(null);
   const [latestPrediction, setLatestPrediction] = useState<ProductivityPrediction | null>(null);
-  const [activeTab, setActiveTab] = useState<'pending' | 'history'>('pending');
+  const [analysisHistory, setAnalysisHistory] = useState<ProductivityPrediction[]>([]);
+  const [activeTab, setActiveTab] = useState<'pending' | 'analysis' | 'history'>('pending');
   const [loading, setLoading] = useState<boolean>(true);
   const [evaluating, setEvaluating] = useState<boolean>(true);
+  const [runningAnalysis, setRunningAnalysis] = useState<boolean>(false);
+  const [retryingPredictionId, setRetryingPredictionId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
+  const [lastScheduledDate, setLastScheduledDate] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [expandedEvidence, setExpandedEvidence] = useState<Record<string, boolean>>({});
+
+  // Schedule to Calendar Modal State
+  const [schedulingRec, setSchedulingRec] = useState<RecommendationItem | null>(null);
+  const [scheduleTitle, setScheduleTitle] = useState('');
+  const [scheduleDate, setScheduleDate] = useState(() => getJakartaDateString());
+  const [scheduleStartTime, setScheduleStartTime] = useState('09:00');
+  const [scheduleEndTime, setScheduleEndTime] = useState('10:00');
+  const [scheduleType, setScheduleType] = useState<CalendarEventType>('recommendation');
+  const [scheduleNotes, setScheduleNotes] = useState('');
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [schedulingSubmitting, setSchedulingSubmitting] = useState(false);
 
   const displayUser: UserProfile = user
     ? {
@@ -163,6 +186,7 @@ export default function RecommendationsPage() {
       setHistory(res.history || []);
       setSummary(res.summary || null);
       setLatestPrediction(res.latest_prediction || null);
+      setAnalysisHistory(res.analysis_history || []);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Gagal memuat rekomendasi';
       setErrorMessage(msg);
@@ -182,6 +206,7 @@ export default function RecommendationsPage() {
           setHistory(res.history || []);
           setSummary(res.summary || null);
           setLatestPrediction(res.latest_prediction || null);
+          setAnalysisHistory(res.analysis_history || []);
         }
       })
       .catch((err: unknown) => {
@@ -206,6 +231,7 @@ export default function RecommendationsPage() {
     try {
       await productivityService.updateRecommendationStatus(id, status);
       await fetchRecommendations(false);
+      setLastScheduledDate(null);
       setActionSuccessMessage(
         status === 'completed'
           ? 'Rekomendasi ditandai selesai dan tersimpan di riwayat Anda.'
@@ -215,6 +241,112 @@ export default function RecommendationsPage() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Gagal memperbarui status rekomendasi';
       setErrorMessage(msg);
+    }
+  };
+
+  const handleRunNewAnalysis = async () => {
+    if (runningAnalysis) return;
+    try {
+      setRunningAnalysis(true);
+      setErrorMessage(null);
+      const created = await productivityService.createPrediction({
+        date: getJakartaDateString(),
+        timezone: JAKARTA_TIMEZONE,
+      });
+      await fetchRecommendations(false);
+      setActiveTab('analysis');
+      setLastScheduledDate(null);
+      if (created.llm_status === 'completed') {
+        setActionSuccessMessage('Analisis skor ML dan interpretasi AI berhasil disimpan ke riwayat.');
+        toast.success('Analisis ML & AI berhasil disimpan.');
+      } else {
+        setActionSuccessMessage(
+          'Prediksi skor ML berhasil disimpan. Interpretasi AI belum tersedia dan dapat dicoba ulang pada tab Riwayat Analisis.'
+        );
+        toast.warning('Prediksi ML tersimpan; interpretasi AI gagal dan bisa dicoba ulang.');
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal menjalankan analisis produktivitas';
+      setErrorMessage(msg);
+      toast.error(msg);
+    } finally {
+      setRunningAnalysis(false);
+    }
+  };
+
+  const handleRetryLLM = async (predictionId: string) => {
+    if (retryingPredictionId) return;
+    try {
+      setRetryingPredictionId(predictionId);
+      setErrorMessage(null);
+      await productivityService.retryPredictionLLM(predictionId);
+      await fetchRecommendations(false);
+      setLastScheduledDate(null);
+      setActionSuccessMessage('Interpretasi dan rekomendasi AI berhasil diperbarui untuk analisis ini.');
+      toast.success('Interpretasi AI berhasil dibuat.');
+    } catch (err: unknown) {
+      await fetchRecommendations(false);
+      const msg = err instanceof Error ? err.message : 'Gagal mengulang interpretasi AI';
+      toast.error(msg);
+    } finally {
+      setRetryingPredictionId(null);
+    }
+  };
+
+  const openScheduleModal = (rec: RecommendationItem) => {
+    setSchedulingRec(rec);
+    setScheduleTitle(rec.title);
+    setScheduleDate(getJakartaDateString());
+    setScheduleStartTime('09:00');
+    setScheduleEndTime('10:00');
+    setScheduleType('recommendation');
+    setScheduleNotes(rec.message);
+    setScheduleError(null);
+  };
+
+  const handleScheduleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!schedulingRec || schedulingSubmitting) return;
+    setScheduleError(null);
+
+    if (!scheduleDate) {
+      setScheduleError('Tanggal jadwal wajib diisi.');
+      return;
+    }
+    if (!scheduleStartTime || !scheduleEndTime) {
+      setScheduleError('Jam mulai dan jam selesai wajib diisi.');
+      return;
+    }
+    if (scheduleEndTime <= scheduleStartTime) {
+      setScheduleError('Jam selesai harus lebih akhir daripada jam mulai.');
+      return;
+    }
+
+    try {
+      setSchedulingSubmitting(true);
+      await productivityService.scheduleRecommendation(schedulingRec.id, {
+        title: scheduleTitle.trim() || schedulingRec.title,
+        description: scheduleNotes.trim() || undefined,
+        event_type: scheduleType,
+        date: scheduleDate,
+        start_time: scheduleStartTime,
+        end_time: scheduleEndTime,
+        timezone: JAKARTA_TIMEZONE,
+      });
+
+      const targetDate = scheduleDate;
+      setSchedulingRec(null);
+      await fetchRecommendations(false);
+      setLastScheduledDate(targetDate);
+      setActionSuccessMessage(
+        `Rekomendasi berhasil dijadwalkan ke Kalender pada ${targetDate} (${scheduleStartTime} - ${scheduleEndTime} WIB).`
+      );
+      toast.success('Rekomendasi berhasil dijadwalkan ke Kalender.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal menjadwalkan rekomendasi';
+      setScheduleError(msg);
+    } finally {
+      setSchedulingSubmitting(false);
     }
   };
 
@@ -249,6 +381,8 @@ export default function RecommendationsPage() {
 
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
+      case 'scheduled':
+        return 'bg-blue-100 text-blue-800 border-blue-200';
       case 'completed':
         return 'bg-emerald-100 text-emerald-800 border-emerald-200';
       case 'dismissed':
@@ -263,6 +397,9 @@ export default function RecommendationsPage() {
   };
 
   const activeCount = summary ? summary.active_count : recommendations.length;
+  const scheduledCount = summary
+    ? summary.scheduled_count ?? history.filter((h) => h.status === 'scheduled').length
+    : history.filter((h) => h.status === 'scheduled').length;
   const completedCount = summary
     ? summary.completed_count
     : history.filter((h) => h.status === 'completed').length;
@@ -276,7 +413,7 @@ export default function RecommendationsPage() {
   const scoreInfo = latestPrediction
     ? getScoreCategoryPresentation(
         latestPrediction.predicted_score,
-        latestPrediction.interpretation?.category,
+        latestPrediction.productivity_category || latestPrediction.interpretation?.category,
         latestPrediction.interpretation?.category_key,
         latestPrediction.interpretation?.range_label,
         latestPrediction.interpretation?.category_meaning
@@ -301,7 +438,17 @@ export default function RecommendationsPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleRunNewAnalysis}
+              disabled={runningAnalysis || loading}
+              className="text-xs font-bold shadow-soft-xs cursor-pointer"
+            >
+              <SparklesIcon className={`w-3.5 h-3.5 mr-1.5 ${runningAnalysis ? 'animate-spin' : ''}`} />
+              {runningAnalysis ? 'Menjalankan Analisis...' : 'Jalankan Analisis Baru'}
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -327,10 +474,14 @@ export default function RecommendationsPage() {
             </div>
             <div className="p-4 rounded-2xl bg-white border border-border shadow-soft-xs">
               <span className="text-[11px] font-semibold text-[#526B60] block">
-                Sudah Selesai
+                Ditindaklanjuti
               </span>
-              <div className="text-2xl font-black text-[#138F78] mt-1">{completedCount}</div>
-              <span className="text-[11px] text-[#526B60]">Tercatat ditindaklanjuti</span>
+              <div className="text-2xl font-black text-[#138F78] mt-1">
+                {completedCount + scheduledCount}
+              </div>
+              <span className="text-[11px] text-[#526B60]">
+                {scheduledCount} dijadwalkan · {completedCount} selesai
+              </span>
             </div>
             <div className="p-4 rounded-2xl bg-white border border-border shadow-soft-xs">
               <span className="text-[11px] font-semibold text-[#526B60] block">
@@ -344,7 +495,7 @@ export default function RecommendationsPage() {
                 Riwayat Selesai/Lainnya
               </span>
               <div className="text-2xl font-black text-slate-700 mt-1">
-                {completedCount + dismissedCount + pastOtherCount}
+                {completedCount + scheduledCount + dismissedCount + pastOtherCount}
               </div>
               <span className="text-[11px] text-[#526B60]">Total arsip tersimpan</span>
             </div>
@@ -363,22 +514,52 @@ export default function RecommendationsPage() {
             </div>
             {latestPrediction && scoreInfo ? (
               <>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-3xl font-black text-emerald-300">
-                    {latestPrediction.predicted_score.toFixed(1)}
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-3xl font-black text-emerald-300">
+                      {latestPrediction.predicted_score.toFixed(1)}
+                    </span>
+                    <span className="text-xs text-white/60">/ 100</span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      latestPrediction.llm_status === 'completed'
+                        ? 'bg-emerald-400/20 text-emerald-200 border-emerald-400/30'
+                        : latestPrediction.llm_status === 'failed'
+                        ? 'bg-rose-400/20 text-rose-200 border-rose-400/30'
+                        : 'bg-amber-400/20 text-amber-200 border-amber-400/30'
+                    }`}
+                  >
+                    {latestPrediction.llm_status === 'completed'
+                      ? 'AI Selesai'
+                      : latestPrediction.llm_status === 'failed'
+                      ? 'AI Gagal'
+                      : 'AI Menunggu'}
                   </span>
-                  <span className="text-xs text-white/60">/ 100</span>
                 </div>
+                <p className="text-[11px] text-emerald-200/80">
+                  Analisis: {formatDateTime(latestPrediction.created_at)} · Target:{' '}
+                  {formatTargetDate(latestPrediction.prediction_date)}
+                </p>
                 <p className="text-[11px] text-white/80 leading-relaxed line-clamp-2">
                   {scoreInfo.meaning}
                 </p>
-                <Link
-                  to="/analytics"
-                  className="text-[11px] font-bold text-emerald-300 hover:text-white inline-flex items-center gap-1 pt-1"
-                >
-                  <span>Lihat detail interpretasi skor</span>
-                  <ArrowRightIcon className="w-3 h-3" />
-                </Link>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('analysis')}
+                    className="text-[11px] font-bold text-emerald-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Detail &amp; Riwayat Analisis</span>
+                    <ArrowRightIcon className="w-3 h-3" />
+                  </button>
+                  <Link
+                    to="/analytics"
+                    className="text-[11px] font-semibold text-white/70 hover:text-white"
+                  >
+                    Buka Analitik
+                  </Link>
+                </div>
               </>
             ) : (
               <div className="space-y-1.5">
@@ -397,11 +578,96 @@ export default function RecommendationsPage() {
           </div>
         </div>
 
+        {/* Latest Personal LLM Recommendation Preview (always accessible on default view) */}
+        {latestPrediction && scoreInfo && activeTab !== 'analysis' && (
+          <div className="bg-white rounded-3xl border border-border p-5 sm:p-6 shadow-soft-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-border">
+              <div className="flex flex-wrap items-center gap-2">
+                <SparklesIcon className="w-4 h-4 text-[#138F78]" />
+                <h2 className="text-sm font-bold text-[#123C32]">
+                  Rekomendasi Personal AI (LLM) — Analisis Terbaru
+                </h2>
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${scoreInfo.badgeClass}`}>
+                  Skor {latestPrediction.predicted_score.toFixed(1)} · {scoreInfo.category}
+                </span>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                    latestPrediction.llm_status === 'completed'
+                      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                      : latestPrediction.llm_status === 'failed'
+                      ? 'bg-rose-100 text-rose-800 border-rose-200'
+                      : 'bg-amber-100 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {latestPrediction.llm_status === 'completed'
+                    ? 'Interpretasi AI Selesai'
+                    : latestPrediction.llm_status === 'failed'
+                    ? 'Interpretasi AI Gagal'
+                    : 'Menunggu Interpretasi AI'}
+                </span>
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-[#526B60]">
+                <span>{formatDateTime(latestPrediction.created_at)}</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('analysis')}
+                  className="font-bold text-[#138F78] hover:text-[#123C32] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Riwayat Analisis ({analysisHistory.length})</span>
+                  <ArrowRightIcon className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+
+            {latestPrediction.llm_status === 'completed' && latestPrediction.llm_interpretation ? (
+              <div className="p-4 rounded-2xl bg-[#E8F5F1]/60 border border-emerald-100 text-xs text-[#123C32] leading-relaxed">
+                <MarkdownContent content={latestPrediction.llm_interpretation} />
+              </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-amber-900 leading-relaxed flex-1 min-w-[220px]">
+                  Hasil prediksi ML ({latestPrediction.predicted_score.toFixed(1)}/100 · {scoreInfo.category}) sudah tersimpan.
+                  {latestPrediction.llm_error
+                    ? ` Alasan AI gagal: ${latestPrediction.llm_error}`
+                    : ' Interpretasi personal AI belum tersedia.'}
+                </p>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => handleRetryLLM(latestPrediction.id)}
+                  disabled={retryingPredictionId === latestPrediction.id}
+                  className="text-xs font-bold shrink-0"
+                >
+                  <SparklesIcon
+                    className={`w-3.5 h-3.5 mr-1.5 ${
+                      retryingPredictionId === latestPrediction.id ? 'animate-spin' : ''
+                    }`}
+                  />
+                  {retryingPredictionId === latestPrediction.id
+                    ? 'Menghubungi AI...'
+                    : 'Coba Ulang Interpretasi AI'}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Feedback Banners */}
         {actionSuccessMessage && (
-          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#123C32] flex items-center gap-2 animate-fadeIn">
-            <CheckIcon className="w-4 h-4 text-[#138F78]" />
-            <span>{actionSuccessMessage}</span>
+          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#123C32] flex flex-wrap items-center justify-between gap-2 animate-fadeIn">
+            <div className="flex items-center gap-2">
+              <CheckIcon className="w-4 h-4 text-[#138F78] shrink-0" />
+              <span>{actionSuccessMessage}</span>
+            </div>
+            {lastScheduledDate && (
+              <Link
+                to={`/calendar?date=${lastScheduledDate}`}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-[#138F78] text-white hover:bg-[#123C32] transition-colors"
+              >
+                <CalendarIcon className="w-3.5 h-3.5" />
+                <span>Lihat di Kalender</span>
+              </Link>
+            )}
           </div>
         )}
 
@@ -422,7 +688,7 @@ export default function RecommendationsPage() {
         {/* View Tabs + Category Filters */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center bg-slate-100 rounded-xl p-1">
+            <div className="inline-flex flex-wrap items-center bg-slate-100 rounded-xl p-1 gap-1">
               <button
                 type="button"
                 onClick={() => setActiveTab('pending')}
@@ -433,6 +699,17 @@ export default function RecommendationsPage() {
                 }`}
               >
                 Perlu Ditindaklanjuti ({filteredActive.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('analysis')}
+                className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'analysis'
+                    ? 'bg-white text-[#123C32] shadow-soft-xs'
+                    : 'text-[#526B60] hover:text-[#123C32]'
+                }`}
+              >
+                Riwayat Analisis ML &amp; AI ({analysisHistory.length})
               </button>
               <button
                 type="button"
@@ -448,22 +725,24 @@ export default function RecommendationsPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-            {SUPPORTED_CATEGORIES.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  selectedCategory === cat.id
-                    ? 'bg-[#123C32] text-white shadow-soft-xs'
-                    : 'bg-white text-[#526B60] hover:bg-slate-50 border border-border'
-                }`}
-              >
-                {cat.label}
-              </button>
-            ))}
-          </div>
+          {activeTab !== 'analysis' && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+              {SUPPORTED_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    selectedCategory === cat.id
+                      ? 'bg-[#123C32] text-white shadow-soft-xs'
+                      : 'bg-white text-[#526B60] hover:bg-slate-50 border border-border'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Main List */}
@@ -647,7 +926,17 @@ export default function RecommendationsPage() {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openScheduleModal(rec)}
+                          className="text-xs font-bold text-[#123C32] border-teal-300 bg-teal-50/50 hover:bg-teal-100/70 cursor-pointer"
+                        >
+                          <CalendarIcon className="w-3.5 h-3.5 mr-1 text-[#138F78]" />
+                          Jadwalkan
+                        </Button>
+
                         <Button
                           variant="outline"
                           size="sm"
@@ -674,6 +963,16 @@ export default function RecommendationsPage() {
               })}
             </div>
           )
+        ) : activeTab === 'analysis' ? (
+          <AnalysisHistorySection
+            analysisHistory={analysisHistory}
+            retryingId={retryingPredictionId}
+            runningAnalysis={runningAnalysis}
+            onRunNewAnalysis={handleRunNewAnalysis}
+            onRetryLLM={handleRetryLLM}
+            onScheduleRec={openScheduleModal}
+            onUpdateRecStatus={handleStatusUpdate}
+          />
         ) : filteredHistory.length === 0 ? (
           <div className="bg-white rounded-3xl border border-dashed border-border p-12 text-center space-y-2 shadow-soft-xs">
             <h3 className="text-base font-bold text-[#123C32]">Belum Ada Riwayat Rekomendasi</h3>
@@ -718,8 +1017,159 @@ export default function RecommendationsPage() {
                   <span className="font-semibold text-[#123C32]">Alasan: </span>
                   {rec.explanation}
                 </div>
+
+                {rec.status === 'scheduled' && (
+                  <div className="flex items-center justify-end">
+                    <Link
+                      to="/calendar"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#138F78] hover:text-[#123C32]"
+                    >
+                      <CalendarIcon className="w-3.5 h-3.5" />
+                      <span>Lihat Agenda di Kalender</span>
+                      <ArrowRightIcon className="w-3 h-3" />
+                    </Link>
+                  </div>
+                )}
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Schedule Recommendation to Calendar Modal */}
+        {schedulingRec && (
+          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl border border-border max-w-md w-full p-6 shadow-soft-lg space-y-4 animate-scaleUp">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-[#123C32]">Jadwalkan Rekomendasi</h3>
+                  <p className="text-[11px] text-text-secondary mt-0.5">
+                    Pilih tanggal dan waktu pelaksanaan (WIB) untuk menambahkan ke Kalender.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSchedulingRec(null)}
+                  className="p-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-muted cursor-pointer"
+                  aria-label="Tutup modal penjadwalan"
+                >
+                  <CloseIcon className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleScheduleSubmit} className="space-y-3.5">
+                {scheduleError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
+                    {scheduleError}
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-xs font-bold text-text-primary block mb-1">
+                    Judul Agenda *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={scheduleTitle}
+                    onChange={(e) => setScheduleTitle(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-border text-xs focus:ring-2 focus:ring-[#138F78]/20 focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-text-primary block mb-1">
+                      Tanggal (WIB) *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={scheduleDate}
+                      onChange={(e) => setScheduleDate(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl border border-border text-xs focus:ring-2 focus:ring-[#138F78]/20 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-text-primary block mb-1">
+                      Kategori Agenda
+                    </label>
+                    <select
+                      value={scheduleType}
+                      onChange={(e) => setScheduleType(e.target.value as CalendarEventType)}
+                      className="w-full h-10 px-3 rounded-xl border border-border text-xs focus:ring-2 focus:ring-[#138F78]/20 focus:outline-none bg-white"
+                    >
+                      <option value="recommendation">Rekomendasi</option>
+                      <option value="study">Sesi Belajar</option>
+                      <option value="lecture">Kuliah / Kelas</option>
+                      <option value="meeting">Pertemuan</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-text-primary block mb-1">
+                      Jam Mulai (WIB) *
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={scheduleStartTime}
+                      onChange={(e) => setScheduleStartTime(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl border border-border text-xs focus:ring-2 focus:ring-[#138F78]/20 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-text-primary block mb-1">
+                      Jam Selesai (WIB) *
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={scheduleEndTime}
+                      onChange={(e) => setScheduleEndTime(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl border border-border text-xs focus:ring-2 focus:ring-[#138F78]/20 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-text-primary block mb-1">
+                    Catatan (Opsional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={scheduleNotes}
+                    onChange={(e) => setScheduleNotes(e.target.value)}
+                    className="w-full p-3 rounded-xl border border-border text-xs focus:ring-2 focus:ring-[#138F78]/20 focus:outline-none resize-none"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSchedulingRec(null)}
+                    disabled={schedulingSubmitting}
+                    className="text-xs"
+                  >
+                    Batal
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={schedulingSubmitting}
+                    className="text-xs font-bold shadow-soft-xs"
+                  >
+                    {schedulingSubmitting ? 'Menjadwalkan...' : 'Simpan ke Kalender'}
+                  </Button>
+                </div>
+              </form>
+            </div>
           </div>
         )}
       </div>

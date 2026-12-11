@@ -51,6 +51,7 @@ func (j *JSONB) UnmarshalJSON(b []byte) error {
 
 const (
 	RecStatusPending     = "pending"
+	RecStatusScheduled   = "scheduled"
 	RecStatusDismissed   = "dismissed"
 	RecStatusCompleted   = "completed"
 	RecStatusExpired     = "expired"
@@ -66,6 +67,7 @@ const (
 type Recommendation struct {
 	ID                    uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
 	UserID                uuid.UUID  `gorm:"type:uuid;not null;index:idx_recommendations_user_status_valid,priority:1" json:"user_id"`
+	PredictionID          *uuid.UUID `gorm:"type:uuid;index:idx_recommendations_prediction_id" json:"prediction_id,omitempty"`
 	RuleID                string     `gorm:"type:varchar(50);not null" json:"rule_id"`
 	Category              string     `gorm:"type:varchar(50);not null" json:"category"`
 	Priority              string     `gorm:"type:varchar(20);not null;default:'medium'" json:"priority"`

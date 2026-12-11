@@ -20,6 +20,7 @@ type RecommendationOverview struct {
 	Total            int                                 `json:"total"`
 	UserDataTier     string                              `json:"user_data_tier"`
 	LatestPrediction *models.ProductivityPrediction      `json:"latest_prediction,omitempty"`
+	AnalysisHistory  []models.ProductivityPrediction     `json:"analysis_history"`
 }
 
 type RecommendationService interface {
@@ -140,6 +141,43 @@ func (s *recommendationService) GetRecommendationsOverview(ctx context.Context, 
 	}
 
 	latestPred, _ := s.predictionRepo.FindLatest(ctx, userID)
+	analysisHistory, _, predHistErr := s.predictionRepo.FindHistory(ctx, userID, 30, 0)
+	if predHistErr != nil || analysisHistory == nil {
+		analysisHistory = []models.ProductivityPrediction{}
+	}
+
+	predIDs := make([]uuid.UUID, 0, len(analysisHistory)+1)
+	seenPred := make(map[uuid.UUID]struct{})
+	for i := range analysisHistory {
+		seenPred[analysisHistory[i].ID] = struct{}{}
+		predIDs = append(predIDs, analysisHistory[i].ID)
+	}
+	if latestPred != nil {
+		if _, exists := seenPred[latestPred.ID]; !exists {
+			predIDs = append(predIDs, latestPred.ID)
+		}
+	}
+
+	if len(predIDs) > 0 {
+		if linkedRecs, linkErr := s.recRepo.FindByPredictionIDs(ctx, userID, predIDs); linkErr == nil && len(linkedRecs) > 0 {
+			byPred := make(map[uuid.UUID][]models.Recommendation)
+			for _, rec := range linkedRecs {
+				if rec.PredictionID != nil {
+					byPred[*rec.PredictionID] = append(byPred[*rec.PredictionID], rec)
+				}
+			}
+			for i := range analysisHistory {
+				if linked, ok := byPred[analysisHistory[i].ID]; ok {
+					analysisHistory[i].LinkedRecommendations = linked
+				}
+			}
+			if latestPred != nil {
+				if linked, ok := byPred[latestPred.ID]; ok {
+					latestPred.LinkedRecommendations = linked
+				}
+			}
+		}
+	}
 
 	return &RecommendationOverview{
 		Items:            verifiedRecs,
@@ -148,6 +186,7 @@ func (s *recommendationService) GetRecommendationsOverview(ctx context.Context, 
 		Total:            len(verifiedRecs),
 		UserDataTier:     tier,
 		LatestPrediction: latestPred,
+		AnalysisHistory:  analysisHistory,
 	}, nil
 }
 
@@ -166,6 +205,20 @@ func (s *recommendationService) UpdateStatus(ctx context.Context, id uuid.UUID, 
 	}
 
 	return s.recRepo.UpdateStatus(ctx, id, userID, status, dismissedUntil)
+}
+
+func (s *recommendationService) isRecommendationResolved(ctx context.Context, userID uuid.UUID, evalKey string) (bool, error) {
+	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+		return false, err
+	} else if completed != nil {
+		return true, nil
+	}
+	if scheduled, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusScheduled); err != nil {
+		return false, err
+	} else if scheduled != nil {
+		return true, nil
+	}
+	return false, nil
 }
 
 // =========================================================================
@@ -346,9 +399,9 @@ func (s *recommendationService) evaluateRecTask001(ctx context.Context, userID u
 
 	evalKey := fmt.Sprintf("REC-TASK-001:%s:%s", userID.String(), topTask.ID.String())
 
-	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+	if resolved, err := s.isRecommendationResolved(ctx, userID, evalKey); err != nil {
 		return err
-	} else if completed != nil {
+	} else if resolved {
 		return nil
 	}
 
@@ -448,9 +501,9 @@ func (s *recommendationService) evaluateRecSleep001(ctx context.Context, userID 
 	dateEndStr := todayStart.Format("2006-01-02")
 	evalKey := fmt.Sprintf("REC-SLEEP-001:%s:%s:%s", userID.String(), dateStartStr, dateEndStr)
 
-	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+	if resolved, err := s.isRecommendationResolved(ctx, userID, evalKey); err != nil {
 		return err
-	} else if completed != nil {
+	} else if resolved {
 		return nil
 	}
 
@@ -546,9 +599,9 @@ func (s *recommendationService) evaluateRecCold001(ctx context.Context, userID u
 	todayStr := todayStart.Format("2006-01-02")
 	evalKey := fmt.Sprintf("REC-COLD-001:%s:%s:calibration", userID.String(), todayStr)
 
-	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+	if resolved, err := s.isRecommendationResolved(ctx, userID, evalKey); err != nil {
 		return err
-	} else if completed != nil {
+	} else if resolved {
 		return nil
 	}
 
@@ -622,9 +675,9 @@ func (s *recommendationService) evaluateRecBreak001(ctx context.Context, userID 
 	dateStr := todayStart.Format("2006-01-02")
 	evalKey := fmt.Sprintf("REC-BREAK-001:%s:%s", userID.String(), dateStr)
 
-	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+	if resolved, err := s.isRecommendationResolved(ctx, userID, evalKey); err != nil {
 		return err
-	} else if completed != nil {
+	} else if resolved {
 		return nil
 	}
 
@@ -729,9 +782,9 @@ func (s *recommendationService) evaluateRecStudy001(ctx context.Context, userID 
 	dateEndStr := todayStart.Format("2006-01-02")
 	evalKey := fmt.Sprintf("REC-STUDY-001:%s:%s:%s", userID.String(), dateStartStr, dateEndStr)
 
-	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+	if resolved, err := s.isRecommendationResolved(ctx, userID, evalKey); err != nil {
 		return err
-	} else if completed != nil {
+	} else if resolved {
 		return nil
 	}
 
@@ -841,9 +894,9 @@ func (s *recommendationService) evaluateRecScore001(ctx context.Context, userID 
 	predDateStr := latestPred.PredictionDate.Format("2006-01-02")
 	evalKey := fmt.Sprintf("REC-SCORE-001:%s:%s", userID.String(), predDateStr)
 
-	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+	if resolved, err := s.isRecommendationResolved(ctx, userID, evalKey); err != nil {
 		return err
-	} else if completed != nil {
+	} else if resolved {
 		return nil
 	}
 
@@ -873,9 +926,11 @@ func (s *recommendationService) evaluateRecScore001(ctx context.Context, userID 
 
 	validUntil := now.Add(48 * time.Hour)
 
+	predIDCopy := latestPred.ID
 	rec := &models.Recommendation{
 		ID:                    uuid.New(),
 		UserID:                userID,
+		PredictionID:          &predIDCopy,
 		RuleID:                ruleID,
 		Category:              "Skor Produktivitas",
 		Priority:              priority,
@@ -937,9 +992,9 @@ func (s *recommendationService) evaluateRecPhone001(ctx context.Context, userID 
 	dateEndStr := todayStart.Format("2006-01-02")
 	evalKey := fmt.Sprintf("REC-PHONE-001:%s:%s:%s", userID.String(), dateStartStr, dateEndStr)
 
-	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+	if resolved, err := s.isRecommendationResolved(ctx, userID, evalKey); err != nil {
 		return err
-	} else if completed != nil {
+	} else if resolved {
 		return nil
 	}
 
@@ -1017,9 +1072,9 @@ func (s *recommendationService) evaluateRecStress001(ctx context.Context, userID
 	dateStr := latestDate.Format("2006-01-02")
 	evalKey := fmt.Sprintf("REC-STRESS-001:%s:%s", userID.String(), dateStr)
 
-	if completed, err := s.recRepo.FindByEvaluationKeyAndStatus(ctx, userID, evalKey, models.RecStatusCompleted); err != nil {
+	if resolved, err := s.isRecommendationResolved(ctx, userID, evalKey); err != nil {
 		return err
-	} else if completed != nil {
+	} else if resolved {
 		return nil
 	}
 

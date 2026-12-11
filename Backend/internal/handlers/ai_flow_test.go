@@ -163,6 +163,9 @@ func (m *flowPredictionRepo) FindLatest(ctx context.Context, userID uuid.UUID) (
 func (m *flowPredictionRepo) FindByDate(ctx context.Context, userID uuid.UUID, date time.Time) (*models.ProductivityPrediction, error) {
 	return nil, nil
 }
+func (m *flowPredictionRepo) UpdateLLMAnalysis(ctx context.Context, id, userID uuid.UUID, u repositories.PredictionLLMUpdate) error {
+	return nil
+}
 
 type flowRecRepo struct{}
 
@@ -170,6 +173,9 @@ func (m *flowRecRepo) FindActive(ctx context.Context, userID uuid.UUID, now time
 	return nil, nil
 }
 func (m *flowRecRepo) FindHistory(ctx context.Context, userID uuid.UUID, limit int) ([]models.Recommendation, error) {
+	return nil, nil
+}
+func (m *flowRecRepo) FindByPredictionIDs(ctx context.Context, userID uuid.UUID, predictionIDs []uuid.UUID) ([]models.Recommendation, error) {
 	return nil, nil
 }
 func (m *flowRecRepo) GetSummaryCounts(ctx context.Context, userID uuid.UUID, now time.Time) (*repositories.RecommendationSummary, error) {

@@ -438,6 +438,9 @@ func (m *mockHandlerPredRepo) FindLatest(ctx context.Context, userID uuid.UUID) 
 func (m *mockHandlerPredRepo) FindByDate(ctx context.Context, userID uuid.UUID, d time.Time) (*models.ProductivityPrediction, error) {
 	return nil, nil
 }
+func (m *mockHandlerPredRepo) UpdateLLMAnalysis(ctx context.Context, id, userID uuid.UUID, u repositories.PredictionLLMUpdate) error {
+	return nil
+}
 
 type mockHandlerStudyRepo struct {
 	returnNilStats bool

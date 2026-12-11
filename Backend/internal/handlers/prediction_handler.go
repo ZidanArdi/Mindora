@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"log"
 	"strconv"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -14,11 +16,17 @@ import (
 
 type PredictionHandler struct {
 	predictionService services.PredictionService
+	aiService         services.AIService
 }
 
-func NewPredictionHandler(predictionService services.PredictionService) *PredictionHandler {
+func NewPredictionHandler(predictionService services.PredictionService, aiService ...services.AIService) *PredictionHandler {
+	var aiSvc services.AIService
+	if len(aiService) > 0 {
+		aiSvc = aiService[0]
+	}
 	return &PredictionHandler{
 		predictionService: predictionService,
+		aiService:         aiSvc,
 	}
 }
 
@@ -44,6 +52,25 @@ func (h *PredictionHandler) Create(c *fiber.Ctx) error {
 		}
 		log.Printf("[ERROR] [PredictionHandler.Create] user_id=%s failed to compute productivity prediction: %v", userID, err)
 		return c.Status(fiber.StatusInternalServerError).JSON(response.Error("Failed to compute productivity prediction"))
+	}
+
+	if h.aiService != nil {
+		llmCtx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+		updated, llmErr := h.aiService.GenerateAndSavePredictionInterpretation(llmCtx, userID, pred.ID)
+		cancel()
+		if llmErr != nil {
+			log.Printf("[WARN] [PredictionHandler.Create] user_id=%s pred_id=%s LLM interpretation failed (ML prediction preserved): %v", userID, pred.ID, llmErr)
+		}
+		if updated != nil {
+			pred.LLMStatus = updated.LLMStatus
+			pred.LLMInterpretation = updated.LLMInterpretation
+			pred.LLMRecommendations = updated.LLMRecommendations
+			pred.LLMModel = updated.LLMModel
+			pred.LLMError = updated.LLMError
+			pred.LLMGeneratedAt = updated.LLMGeneratedAt
+			pred.LLMAttempts = updated.LLMAttempts
+			pred.LinkedRecommendations = updated.LinkedRecommendations
+		}
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(response.Success("Productivity prediction generated successfully", pred))
@@ -99,4 +126,39 @@ func (h *PredictionHandler) GetByID(c *fiber.Ctx) error {
 	}
 
 	return c.Status(fiber.StatusOK).JSON(response.Success("Prediction retrieved successfully", record))
+}
+
+// RetryLLM retries generating and saving the LLM interpretation and recommendations for an existing ML prediction.
+// POST /api/v1/predictions/:id/retry-llm or /api/predictions/:id/retry-llm
+func (h *PredictionHandler) RetryLLM(c *fiber.Ctx) error {
+	userID, err := middleware.GetUserID(c)
+	if err != nil {
+		return c.Status(fiber.StatusUnauthorized).JSON(response.Error("Authentication required"))
+	}
+
+	if h.aiService == nil {
+		return c.Status(fiber.StatusServiceUnavailable).JSON(response.Error("Layanan AI belum dikonfigurasi"))
+	}
+
+	predID, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(response.Error("Invalid prediction ID UUID format"))
+	}
+
+	llmCtx, cancel := context.WithTimeout(c.Context(), 25*time.Second)
+	defer cancel()
+
+	updated, llmErr := h.aiService.GenerateAndSavePredictionInterpretation(llmCtx, userID, predID)
+	if llmErr != nil {
+		if errors.Is(llmErr, services.ErrAIPredictionNotFound) {
+			return c.Status(fiber.StatusNotFound).JSON(response.Error("Prediction not found or access unauthorized"))
+		}
+		return c.Status(fiber.StatusBadGateway).JSON(response.Response{
+			Success: false,
+			Message: "Gagal membuat interpretasi AI. Hasil prediksi ML tetap tersimpan.",
+			Data:    updated,
+		})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(response.Success("Interpretasi dan rekomendasi AI berhasil diperbarui", updated))
 }

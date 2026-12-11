@@ -14,12 +14,23 @@ var (
 	ErrPredictionNotFound = errors.New("prediction record not found or unauthorized")
 )
 
+type PredictionLLMUpdate struct {
+	Status          string
+	Interpretation  *string
+	Recommendations models.JSONB
+	Model           *string
+	Error           *string
+	GeneratedAt     *time.Time
+	Attempts        int
+}
+
 type PredictionRepository interface {
 	Create(ctx context.Context, prediction *models.ProductivityPrediction) error
 	FindByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*models.ProductivityPrediction, error)
 	FindHistory(ctx context.Context, userID uuid.UUID, limit, offset int) ([]models.ProductivityPrediction, int64, error)
 	FindLatest(ctx context.Context, userID uuid.UUID) (*models.ProductivityPrediction, error)
 	FindByDate(ctx context.Context, userID uuid.UUID, date time.Time) (*models.ProductivityPrediction, error)
+	UpdateLLMAnalysis(ctx context.Context, id uuid.UUID, userID uuid.UUID, update PredictionLLMUpdate) error
 }
 
 type predictionRepository struct {
@@ -107,4 +118,33 @@ func (r *predictionRepository) FindByDate(ctx context.Context, userID uuid.UUID,
 		return nil, err
 	}
 	return &prediction, nil
+}
+
+func (r *predictionRepository) UpdateLLMAnalysis(ctx context.Context, id uuid.UUID, userID uuid.UUID, update PredictionLLMUpdate) error {
+	recs := update.Recommendations
+	if len(recs) == 0 {
+		recs = models.JSONB([]byte("[]"))
+	}
+
+	updates := map[string]interface{}{
+		"llm_status":          update.Status,
+		"llm_interpretation":  update.Interpretation,
+		"llm_recommendations": recs,
+		"llm_model":           update.Model,
+		"llm_error":           update.Error,
+		"llm_generated_at":    update.GeneratedAt,
+		"llm_attempts":        update.Attempts,
+	}
+
+	res := r.db.WithContext(ctx).
+		Model(&models.ProductivityPrediction{}).
+		Where("id = ? AND user_id = ?", id, userID).
+		Updates(updates)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrPredictionNotFound
+	}
+	return nil
 }

@@ -45,6 +45,7 @@ func SetupRoutes(app *fiber.App, db *database.Database, cfg *config.Config) {
 	lifestyleRepo := repositories.NewLifestyleRepository(db.DB)
 	predictionRepo := repositories.NewPredictionRepository(db.DB)
 	recRepo := repositories.NewRecommendationRepository(db.DB)
+	calendarRepo := repositories.NewCalendarRepository(db.DB)
 
 	// Utilities & Providers
 	hasher := hash.NewBcryptHasher(cfg.BcryptCost)
@@ -118,6 +119,7 @@ func SetupRoutes(app *fiber.App, db *database.Database, cfg *config.Config) {
 	predictionService := services.NewPredictionService(predictionRepo, studyRepo, lifestyleRepo)
 	analyticsService := services.NewAnalyticsService(studyRepo, focusRepo, taskRepo, lifestyleRepo, predictionRepo)
 	recService := services.NewRecommendationService(recRepo, taskRepo, studyRepo, focusRepo, lifestyleRepo, predictionRepo, userRepo)
+	calendarService := services.NewCalendarService(calendarRepo)
 
 	// Connect Activity -> Prediction -> Recommendation pipeline
 	evaluateRecs := func(ctx context.Context, userID uuid.UUID) {
@@ -125,16 +127,19 @@ func SetupRoutes(app *fiber.App, db *database.Database, cfg *config.Config) {
 			log.Printf("[WARN] recommendation auto-evaluation failed for user=%s: %v", userID, err)
 		}
 	}
+	const defaultAppTimezone = "Asia/Jakarta"
 	predictionService.SetPostPredictHook(evaluateRecs)
 	lifestyleService.SetPostSaveHook(func(ctx context.Context, userID uuid.UUID, recordDate string) {
 		dateCopy := recordDate
-		if _, err := predictionService.Predict(ctx, userID, services.PredictionRequest{Date: &dateCopy}); err != nil {
+		tzCopy := defaultAppTimezone
+		if _, err := predictionService.Predict(ctx, userID, services.PredictionRequest{Date: &dateCopy, Timezone: &tzCopy}); err != nil {
 			log.Printf("[WARN] prediction auto-update after lifestyle save failed for user=%s: %v", userID, err)
 			evaluateRecs(ctx, userID)
 		}
 	})
 	studyService.SetPostFinishHook(func(ctx context.Context, userID uuid.UUID) {
-		if _, err := predictionService.Predict(ctx, userID, services.PredictionRequest{}); err != nil {
+		tzCopy := defaultAppTimezone
+		if _, err := predictionService.Predict(ctx, userID, services.PredictionRequest{Timezone: &tzCopy}); err != nil {
 			log.Printf("[WARN] prediction auto-update after study finish failed for user=%s: %v", userID, err)
 			evaluateRecs(ctx, userID)
 		}
@@ -144,15 +149,17 @@ func SetupRoutes(app *fiber.App, db *database.Database, cfg *config.Config) {
 
 	groqClient := groq.NewClient(cfg.Groq.APIKey, cfg.Groq.Model, cfg.Groq.BaseURL, cfg.Groq.Timeout)
 	aiService := services.NewAIService(groqClient, taskRepo, studyRepo, focusRepo, lifestyleRepo, predictionRepo, recRepo)
+	predictionService.SetRecommendationRepo(recRepo)
 
 	taskHandler := handlers.NewTaskHandler(taskService)
 	studyHandler := handlers.NewStudyHandler(studyService)
 	focusHandler := handlers.NewFocusHandler(focusService)
 	lifestyleHandler := handlers.NewLifestyleHandler(lifestyleService)
 	dashboardHandler := handlers.NewDashboardHandler(dashboardService)
-	predictionHandler := handlers.NewPredictionHandler(predictionService)
+	predictionHandler := handlers.NewPredictionHandler(predictionService, aiService)
 	analyticsHandler := handlers.NewAnalyticsHandler(analyticsService)
-	recHandler := handlers.NewRecommendationHandler(recService)
+	recHandler := handlers.NewRecommendationHandler(recService, calendarService)
+	calendarHandler := handlers.NewCalendarHandler(calendarService)
 	aiHandler := handlers.NewAIHandler(aiService)
 
 	// 1. Tasks Management
@@ -212,6 +219,7 @@ func SetupRoutes(app *fiber.App, db *database.Database, cfg *config.Config) {
 	predictions.Post("/", predictionHandler.Create)
 	predictions.Get("/", predictionHandler.List)
 	predictions.Get("/:id", predictionHandler.GetByID)
+	predictions.Post("/:id/retry-llm", predictionHandler.RetryLLM)
 
 	// =========================================================================
 	// Phase 4: Personalized Productivity Recommendation Engine
@@ -220,6 +228,14 @@ func SetupRoutes(app *fiber.App, db *database.Database, cfg *config.Config) {
 	recommendations := v1.Group("/recommendations", jwtAuth, middleware.RequireRole("user"))
 	recommendations.Get("/", recHandler.GetRecommendations)
 	recommendations.Patch("/:id/status", recHandler.UpdateStatus)
+	recommendations.Post("/:id/schedule", recHandler.Schedule)
+
+	// Calendar Agenda Management (strictly user-scoped)
+	calendar := v1.Group("/calendar", jwtAuth, middleware.RequireRole("user"))
+	calendar.Get("/events", calendarHandler.List)
+	calendar.Post("/events", calendarHandler.Create)
+	calendar.Put("/events/:id", calendarHandler.Update)
+	calendar.Delete("/events/:id", calendarHandler.Delete)
 
 	// =========================================================================
 	// Phase 5: Groq LLM Academic Productivity Coach
@@ -241,10 +257,18 @@ func SetupRoutes(app *fiber.App, db *database.Database, cfg *config.Config) {
 	apiPredictions.Post("/", predictionHandler.Create)
 	apiPredictions.Get("/", predictionHandler.List)
 	apiPredictions.Get("/:id", predictionHandler.GetByID)
+	apiPredictions.Post("/:id/retry-llm", predictionHandler.RetryLLM)
 
 	apiRecs := api.Group("/recommendations", jwtAuth, middleware.RequireRole("user"))
 	apiRecs.Get("/", recHandler.GetRecommendations)
 	apiRecs.Patch("/:id/status", recHandler.UpdateStatus)
+	apiRecs.Post("/:id/schedule", recHandler.Schedule)
+
+	apiCalendar := api.Group("/calendar", jwtAuth, middleware.RequireRole("user"))
+	apiCalendar.Get("/events", calendarHandler.List)
+	apiCalendar.Post("/events", calendarHandler.Create)
+	apiCalendar.Put("/events/:id", calendarHandler.Update)
+	apiCalendar.Delete("/events/:id", calendarHandler.Delete)
 
 	apiAI := api.Group("/ai", jwtAuth, middleware.RequireRole("user"))
 	apiAI.Post("/chat", aiHandler.Chat)

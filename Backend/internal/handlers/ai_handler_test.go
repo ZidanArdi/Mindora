@@ -12,6 +12,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"mindora/backend/internal/handlers"
+	"mindora/backend/internal/models"
 	"mindora/backend/internal/services"
 	"mindora/backend/pkg/groq"
 	"mindora/backend/pkg/jwt"
@@ -44,6 +45,10 @@ func (m *mockAIService) GenerateStudyPlan(ctx context.Context, userID uuid.UUID)
 		return m.generateStudyPlanFn(ctx, userID)
 	}
 	return &services.AIResponse{Reply: "Jadwal belajar", Model: "openai/gpt-oss-20b", TokensUsed: 100}, nil
+}
+
+func (m *mockAIService) GenerateAndSavePredictionInterpretation(ctx context.Context, userID, predictionID uuid.UUID) (*models.ProductivityPrediction, error) {
+	return nil, nil
 }
 
 func setupAITestApp(svc services.AIService, tokenMgr *jwt.TokenManager) *fiber.App {

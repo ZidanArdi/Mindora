@@ -22,6 +22,11 @@ import type {
   PredictionHistoryResponse,
   RecommendationItem,
   RecommendationsResponse,
+  CalendarEventDTO,
+  CreateCalendarEventPayload,
+  UpdateCalendarEventPayload,
+  ScheduleRecommendationPayload,
+  ScheduleRecommendationResult,
 } from '../types';
 
 export const productivityService = {
@@ -447,10 +452,14 @@ export const productivityService = {
   // 7. ML Productivity Prediction APIs (Phase 3)
   // =========================================================================
   async createPrediction(input?: PredictionInput): Promise<ProductivityPrediction> {
+    const resolvedTz =
+      input?.timezone ||
+      Intl.DateTimeFormat().resolvedOptions().timeZone ||
+      'Asia/Jakarta';
     const res = await apiFetch('/predictions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input || {}),
+      body: JSON.stringify({ ...(input || {}), timezone: resolvedTz }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -486,6 +495,25 @@ export const productivityService = {
     const data: ApiResponse<ProductivityPrediction> = await res.json();
     if (!data.data) throw new Error('No prediction found');
     return data.data;
+  },
+
+  async retryPredictionLLM(id: string): Promise<ProductivityPrediction> {
+    const res = await apiFetch(`/predictions/${id}/retry-llm`, {
+      method: 'POST',
+    });
+    const body: ApiResponse<ProductivityPrediction> = await res.json().catch(() => ({
+      success: false,
+      message: 'Gagal mengulang interpretasi AI',
+    }));
+    if (!res.ok) {
+      const err = new Error(body.message || 'Gagal mengulang interpretasi AI') as Error & {
+        prediction?: ProductivityPrediction;
+      };
+      if (body.data) err.prediction = body.data;
+      throw err;
+    }
+    if (!body.data) throw new Error('Data hasil analisis AI tidak diterima');
+    return body.data;
   },
 
   // =========================================================================
@@ -528,6 +556,104 @@ export const productivityService = {
     const data: ApiResponse<RecommendationItem> = await res.json();
     if (!data.data) throw new Error('No updated recommendation data returned');
     return data.data;
+  },
+
+  async scheduleRecommendation(
+    id: string,
+    payload: ScheduleRecommendationPayload
+  ): Promise<ScheduleRecommendationResult> {
+    const res = await apiFetch(`/recommendations/${id}/schedule`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        timezone: 'Asia/Jakarta',
+        ...payload,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Gagal menjadwalkan rekomendasi ke kalender');
+    }
+    const data: ApiResponse<ScheduleRecommendationResult> = await res.json();
+    if (!data.data) throw new Error('Data jadwal rekomendasi tidak diterima');
+    return data.data;
+  },
+
+  // =========================================================================
+  // 7. Calendar Agenda APIs
+  // =========================================================================
+  async listCalendarEvents(params: {
+    date?: string;
+    start_date?: string;
+    end_date?: string;
+    type?: string;
+    tz?: string;
+  } = {}): Promise<CalendarEventDTO[]> {
+    const query = new URLSearchParams();
+    if (params.date) query.set('date', params.date);
+    if (params.start_date) query.set('start_date', params.start_date);
+    if (params.end_date) query.set('end_date', params.end_date);
+    if (params.type && params.type !== 'all') query.set('type', params.type);
+    query.set('tz', params.tz || 'Asia/Jakarta');
+
+    const res = await apiFetch(`/calendar/events?${query.toString()}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Gagal memuat agenda kalender');
+    }
+    const data: ApiResponse<{ events: CalendarEventDTO[] }> = await res.json();
+    return data.data?.events || [];
+  },
+
+  async createCalendarEvent(payload: CreateCalendarEventPayload): Promise<CalendarEventDTO> {
+    const res = await apiFetch('/calendar/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        timezone: 'Asia/Jakarta',
+        ...payload,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Gagal membuat agenda kalender');
+    }
+    const data: ApiResponse<CalendarEventDTO> = await res.json();
+    if (!data.data) throw new Error('Data agenda tidak diterima');
+    return data.data;
+  },
+
+  async updateCalendarEvent(
+    id: string,
+    payload: UpdateCalendarEventPayload
+  ): Promise<CalendarEventDTO> {
+    const res = await apiFetch(`/calendar/events/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        timezone: 'Asia/Jakarta',
+        ...payload,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Gagal memperbarui agenda kalender');
+    }
+    const data: ApiResponse<CalendarEventDTO> = await res.json();
+    if (!data.data) throw new Error('Data agenda tidak diterima');
+    return data.data;
+  },
+
+  async deleteCalendarEvent(id: string): Promise<void> {
+    const res = await apiFetch(`/calendar/events/${id}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Gagal menghapus agenda kalender');
+    }
   },
 
   // =========================================================================

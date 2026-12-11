@@ -16,6 +16,7 @@ var (
 
 type RecommendationSummary struct {
 	ActiveCount      int64 `json:"active_count"`
+	ScheduledCount   int64 `json:"scheduled_count"`
 	CompletedCount   int64 `json:"completed_count"`
 	DismissedCount   int64 `json:"dismissed_count"`
 	ExpiredCount     int64 `json:"expired_count"`
@@ -26,6 +27,7 @@ type RecommendationSummary struct {
 type RecommendationRepository interface {
 	FindActive(ctx context.Context, userID uuid.UUID, now time.Time) ([]models.Recommendation, error)
 	FindHistory(ctx context.Context, userID uuid.UUID, limit int) ([]models.Recommendation, error)
+	FindByPredictionIDs(ctx context.Context, userID uuid.UUID, predictionIDs []uuid.UUID) ([]models.Recommendation, error)
 	GetSummaryCounts(ctx context.Context, userID uuid.UUID, now time.Time) (*RecommendationSummary, error)
 	FindByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*models.Recommendation, error)
 	UpsertPending(ctx context.Context, rec *models.Recommendation) error
@@ -62,6 +64,7 @@ func (r *recommendationRepository) FindHistory(ctx context.Context, userID uuid.
 	var recs []models.Recommendation
 	err := r.db.WithContext(ctx).
 		Where("user_id = ? AND status IN ?", userID, []string{
+			models.RecStatusScheduled,
 			models.RecStatusCompleted,
 			models.RecStatusDismissed,
 			models.RecStatusExpired,
@@ -92,6 +95,8 @@ func (r *recommendationRepository) GetSummaryCounts(ctx context.Context, userID 
 	summary := &RecommendationSummary{}
 	for _, row := range rows {
 		switch row.Status {
+		case models.RecStatusScheduled:
+			summary.ScheduledCount = row.Count
 		case models.RecStatusCompleted:
 			summary.CompletedCount = row.Count
 		case models.RecStatusDismissed:
@@ -142,18 +147,19 @@ func (r *recommendationRepository) UpsertPending(ctx context.Context, rec *model
 
 	query := `
 		INSERT INTO recommendations (
-			id, user_id, rule_id, category, priority, title, message, explanation,
+			id, user_id, prediction_id, rule_id, category, priority, title, message, explanation,
 			evidence, action_route, action_label, status, evaluation_period_start,
 			evaluation_period_end, evaluation_key, dismissed_until, valid_until,
 			created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8,
-			$9, $10, $11, $12, $13,
-			$14, $15, $16, $17,
-			$18, $19
+			$1, $2, $3, $4, $5, $6, $7, $8, $9,
+			$10, $11, $12, $13, $14,
+			$15, $16, $17, $18,
+			$19, $20
 		)
 		ON CONFLICT (user_id, rule_id) WHERE status = 'pending'
 		DO UPDATE SET
+			prediction_id = COALESCE(EXCLUDED.prediction_id, recommendations.prediction_id),
 			title = EXCLUDED.title,
 			message = EXCLUDED.message,
 			explanation = EXCLUDED.explanation,
@@ -171,11 +177,23 @@ func (r *recommendationRepository) UpsertPending(ctx context.Context, rec *model
 
 	return r.db.WithContext(ctx).Exec(
 		query,
-		rec.ID, rec.UserID, rec.RuleID, rec.Category, rec.Priority, rec.Title, rec.Message, rec.Explanation,
+		rec.ID, rec.UserID, rec.PredictionID, rec.RuleID, rec.Category, rec.Priority, rec.Title, rec.Message, rec.Explanation,
 		rec.Evidence, rec.ActionRoute, rec.ActionLabel, rec.Status, rec.EvaluationPeriodStart,
 		rec.EvaluationPeriodEnd, rec.EvaluationKey, rec.DismissedUntil, rec.ValidUntil,
 		rec.CreatedAt, rec.UpdatedAt,
 	).Error
+}
+
+func (r *recommendationRepository) FindByPredictionIDs(ctx context.Context, userID uuid.UUID, predictionIDs []uuid.UUID) ([]models.Recommendation, error) {
+	if len(predictionIDs) == 0 {
+		return []models.Recommendation{}, nil
+	}
+	var recs []models.Recommendation
+	err := r.db.WithContext(ctx).
+		Where("user_id = ? AND prediction_id IN ?", userID, predictionIDs).
+		Order("CASE priority WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 WHEN 'low' THEN 4 ELSE 5 END ASC, created_at DESC").
+		Find(&recs).Error
+	return recs, err
 }
 
 func (r *recommendationRepository) UpdateStatus(ctx context.Context, id uuid.UUID, userID uuid.UUID, status string, dismissedUntil *time.Time) (*models.Recommendation, error) {

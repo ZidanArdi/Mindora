@@ -265,10 +265,21 @@ export interface ScoreInterpretation {
   action_suggestions: string[];
 }
 
+export type LLMInterpretationStatus = 'pending' | 'completed' | 'failed';
+
+export interface LLMRecommendationItem {
+  title: string;
+  message: string;
+  explanation: string;
+  category: string;
+  priority: RecommendationPriority;
+}
+
 export interface ProductivityPrediction {
   id: string;
   user_id: string;
   predicted_score: number;
+  productivity_category?: string;
   model_version: string;
   algorithm?: string;
   study_hours: number;
@@ -285,6 +296,14 @@ export interface ProductivityPrediction {
   is_baseline?: boolean;
   unrecorded_features?: string[];
   interpretation?: ScoreInterpretation;
+  llm_status?: LLMInterpretationStatus;
+  llm_interpretation?: string;
+  llm_recommendations?: LLMRecommendationItem[];
+  llm_model?: string;
+  llm_error?: string;
+  llm_generated_at?: string;
+  llm_attempts?: number;
+  linked_recommendations?: RecommendationItem[];
 }
 
 export interface PredictionInput {
@@ -383,11 +402,12 @@ export interface AnalyticsSummary {
 // =========================================================================
 
 export type RecommendationPriority = 'critical' | 'high' | 'medium' | 'low';
-export type RecommendationStatus = 'pending' | 'dismissed' | 'completed' | 'expired' | 'invalidated';
+export type RecommendationStatus = 'pending' | 'scheduled' | 'dismissed' | 'completed' | 'expired' | 'invalidated';
 
 export interface RecommendationItem {
   id: string;
   user_id: string;
+  prediction_id?: string;
   rule_id: string;
   category: string;
   priority: RecommendationPriority;
@@ -409,6 +429,7 @@ export interface RecommendationItem {
 
 export interface RecommendationSummary {
   active_count: number;
+  scheduled_count?: number;
   completed_count: number;
   dismissed_count: number;
   expired_count: number;
@@ -423,7 +444,63 @@ export interface RecommendationsResponse {
   total: number;
   user_data_tier: string;
   latest_prediction?: ProductivityPrediction;
+  analysis_history?: ProductivityPrediction[];
   generated_at: string;
+}
+
+export type CalendarEventType = 'lecture' | 'study' | 'deadline' | 'meeting' | 'recommendation';
+
+export interface CalendarEventDTO {
+  id: string;
+  user_id: string;
+  recommendation_id?: string;
+  title: string;
+  description?: string;
+  event_type: CalendarEventType;
+  date: string; // YYYY-MM-DD in requested timezone (Asia/Jakarta)
+  start_time: string; // HH:MM
+  end_time: string; // HH:MM
+  time_range: string; // "HH:MM - HH:MM WIB"
+  start_at: string;
+  end_at: string;
+  timezone: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateCalendarEventPayload {
+  title: string;
+  description?: string;
+  event_type: CalendarEventType;
+  date: string;
+  start_time: string;
+  end_time: string;
+  timezone?: string;
+}
+
+export interface UpdateCalendarEventPayload {
+  title: string;
+  description?: string;
+  event_type: CalendarEventType;
+  date: string;
+  start_time: string;
+  end_time: string;
+  timezone?: string;
+}
+
+export interface ScheduleRecommendationPayload {
+  title?: string;
+  description?: string;
+  event_type?: CalendarEventType;
+  date: string;
+  start_time: string;
+  end_time: string;
+  timezone?: string;
+}
+
+export interface ScheduleRecommendationResult {
+  event: CalendarEventDTO;
+  recommendation: RecommendationItem;
 }
 
 // =========================================================================
