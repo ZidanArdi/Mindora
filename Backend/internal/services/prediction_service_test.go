@@ -63,12 +63,18 @@ func (m *mockPredictionRepo) FindByDate(ctx context.Context, userID uuid.UUID, d
 	return nil, nil
 }
 
+func (m *mockPredictionRepo) UpdateLLMAnalysis(ctx context.Context, id, userID uuid.UUID, update repositories.PredictionLLMUpdate) error {
+	return nil
+}
+
 // MockStudyRepo
 type mockStudyRepo struct {
 	durationSec    int64
 	hasRecords     bool
 	returnNilStats bool
 	err            error
+	lastStart      time.Time
+	lastEnd        time.Time
 }
 
 func (m *mockStudyRepo) CreateSession(ctx context.Context, s *models.StudySession) error { return nil }
@@ -89,6 +95,8 @@ func (m *mockStudyRepo) GetCompletedDuration(ctx context.Context, uID uuid.UUID,
 	return m.durationSec, nil
 }
 func (m *mockStudyRepo) GetDailyStatistics(ctx context.Context, uID uuid.UUID, s, e time.Time) (*repositories.StudyDailyStats, error) {
+	m.lastStart = s
+	m.lastEnd = e
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -104,11 +112,13 @@ func (m *mockStudyRepo) GetDailyStatistics(ctx context.Context, uID uuid.UUID, s
 
 // MockLifestyleRepo
 type mockLifestyleRepo struct {
-	record *models.LifestyleRecord
-	err    error
+	record   *models.LifestyleRecord
+	err      error
+	lastDate time.Time
 }
 
 func (m *mockLifestyleRepo) FindByDate(ctx context.Context, uID uuid.UUID, d time.Time) (*models.LifestyleRecord, error) {
+	m.lastDate = d
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -404,9 +414,14 @@ func TestPredictionService_ColdStart_AllFeaturesMissing(t *testing.T) {
 	if len(resp.UnrecordedFeatures) != 4 {
 		t.Errorf("expected all 4 features in unrecorded_features, got %v", resp.UnrecordedFeatures)
 	}
-	// Score must evaluate to population reference default ~50.76 (with integer stress level = 5)
-	if math.Abs(resp.PredictedScore-50.76) > 0.05 {
-		t.Errorf("expected cold-start baseline score ~50.76, got %v", resp.PredictedScore)
+	// Cold start must equal the exact population intercept (50.2372 -> 50.24), matching infer.py and Eqs. (1)-(3)
+	if math.Abs(resp.PredictedScore-50.24) > 0.01 {
+		t.Errorf("expected cold-start baseline score 50.24, got %v", resp.PredictedScore)
+	}
+	for _, f := range resp.Interpretation.ContributingFactors {
+		if f.ImpactPoints != 0 {
+			t.Errorf("expected zero impact for unrecorded feature %s, got %v", f.Feature, f.ImpactPoints)
+		}
 	}
 }
 
@@ -755,5 +770,41 @@ func TestScoreInterpretation_FullRangeAndContributingFactors(t *testing.T) {
 	}
 	if resp.Interpretation.Category == "" || resp.Interpretation.CategoryMeaning == "" {
 		t.Errorf("expected non-empty interpretation category and meaning")
+	}
+}
+
+func TestPredictionService_TimezoneJakartaMatchesLocalDay(t *testing.T) {
+	predRepo := &mockPredictionRepo{}
+	studyRepo := &mockStudyRepo{durationSec: 7200, hasRecords: true}
+	sleep := 7.5
+	phone := 2.5
+	stress := 4
+	lifestyleRepo := &mockLifestyleRepo{
+		record: &models.LifestyleRecord{
+			SleepHours:      &sleep,
+			PhoneUsageHours: &phone,
+			StressLevel:     &stress,
+		},
+	}
+	svc := services.NewPredictionService(predRepo, studyRepo, lifestyleRepo)
+
+	dateStr := "2026-12-12"
+	tz := "Asia/Jakarta"
+	resp, err := svc.Predict(context.Background(), uuid.New(), services.PredictionRequest{
+		Date:     &dateStr,
+		Timezone: &tz,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.IsBaseline || resp.PredictionState != services.StatePersonalized {
+		t.Errorf("expected Personalized Estimate for complete WIB day, got is_baseline=%v state=%s", resp.IsBaseline, resp.PredictionState)
+	}
+	wantStart := time.Date(2026, 12, 11, 17, 0, 0, 0, time.UTC)
+	if !studyRepo.lastStart.Equal(wantStart) {
+		t.Errorf("expected WIB start %s, got %s", wantStart, studyRepo.lastStart)
+	}
+	if lifestyleRepo.lastDate.Format("2006-01-02") != dateStr {
+		t.Errorf("expected lifestyle query date %s, got %s", dateStr, lifestyleRepo.lastDate.Format("2006-01-02"))
 	}
 }

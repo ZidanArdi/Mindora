@@ -5,11 +5,8 @@ Usage:
 """
 
 import os
-import sys
 import json
 import argparse
-import joblib
-import numpy as np
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 METADATA_PATH = os.path.join(BASE_DIR, "model_metadata.json")
@@ -25,7 +22,6 @@ def predict(study_hours: float, sleep_hours: float, phone_hours: float, stress_l
 
     # Calculate using metadata weights directly
     feats = meta["features"]
-    scaled_feats = []
     inputs = [study_hours, sleep_hours, phone_hours, stress_level]
 
     dot_product = 0.0

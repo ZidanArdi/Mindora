@@ -189,6 +189,21 @@ func (m *mockAIPredictionRepo) FindLatest(ctx context.Context, userID uuid.UUID)
 func (m *mockAIPredictionRepo) FindByDate(ctx context.Context, userID uuid.UUID, date time.Time) (*models.ProductivityPrediction, error) {
 	return nil, nil
 }
+func (m *mockAIPredictionRepo) UpdateLLMAnalysis(ctx context.Context, id, userID uuid.UUID, u repositories.PredictionLLMUpdate) error {
+	if m.byID != nil {
+		if p, ok := m.byID[id]; ok && p.UserID == userID {
+			p.LLMStatus = u.Status
+			p.LLMInterpretation = u.Interpretation
+			p.LLMRecommendations = u.Recommendations
+			p.LLMModel = u.Model
+			p.LLMError = u.Error
+			p.LLMGeneratedAt = u.GeneratedAt
+			p.LLMAttempts = u.Attempts
+			return nil
+		}
+	}
+	return repositories.ErrPredictionNotFound
+}
 
 // Mock Recommendation Repo
 type mockAIRecRepo struct{}
@@ -197,6 +212,9 @@ func (m *mockAIRecRepo) FindActive(ctx context.Context, userID uuid.UUID, now ti
 	return nil, nil
 }
 func (m *mockAIRecRepo) FindHistory(ctx context.Context, userID uuid.UUID, limit int) ([]models.Recommendation, error) {
+	return nil, nil
+}
+func (m *mockAIRecRepo) FindByPredictionIDs(ctx context.Context, userID uuid.UUID, predictionIDs []uuid.UUID) ([]models.Recommendation, error) {
 	return nil, nil
 }
 func (m *mockAIRecRepo) GetSummaryCounts(ctx context.Context, userID uuid.UUID, now time.Time) (*repositories.RecommendationSummary, error) {
@@ -314,6 +332,10 @@ func TestAIService_Chat_Success(t *testing.T) {
 	}
 	if !strings.Contains(mockClient.CapturedReq.Messages[1].Content, "82.5/100") {
 		t.Errorf("expected prediction context in user message")
+	}
+	if !strings.Contains(mockClient.CapturedReq.Messages[1].Content, "Estimasi Personal") ||
+		strings.Contains(mockClient.CapturedReq.Messages[1].Content, "Personalized Estimate") {
+		t.Errorf("expected Indonesian state label in chat context, got: %s", mockClient.CapturedReq.Messages[1].Content)
 	}
 }
 
@@ -550,5 +572,135 @@ func TestAIService_EmptyAssistantResponseFallback(t *testing.T) {
 	}
 	if !strings.Contains(resp.Reply, "belum dapat menghasilkan respons") {
 		t.Errorf("expected fallback message for empty assistant response, got: %s", resp.Reply)
+	}
+}
+
+func TestAIService_ExplainPrediction_PromptFixes(t *testing.T) {
+	userID := uuid.New()
+	sleep := 7.0
+	phone := 3.0
+	stress := 4
+	replyResp := &groq.ChatCompletionResponse{
+		Model:   "openai/gpt-oss-20b",
+		Choices: []groq.ChatChoice{{Message: groq.ChatMessage{Content: "Penjelasan singkat."}}},
+	}
+
+	t.Run("personal profile omits baseline instruction and uses Indonesian label", func(t *testing.T) {
+		pred := &models.ProductivityPrediction{
+			ID:              uuid.New(),
+			UserID:          userID,
+			PredictedScore:  74.2,
+			StudyHours:      4.5,
+			SleepHours:      &sleep,
+			PhoneUsageHours: &phone,
+			StressLevel:     &stress,
+			IsBaseline:      false,
+			StateLabel:      "Personalized Estimate",
+		}
+		client := &mockGroqClient{Response: replyResp}
+		svc := services.NewAIService(client, &mockAITaskRepo{}, &mockAIStudyRepo{}, &mockAIFocusRepo{}, &mockAILifestyleRepo{}, &mockAIPredictionRepo{latest: pred}, &mockAIRecRepo{})
+
+		if _, err := svc.ExplainPrediction(context.Background(), userID, nil); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		prompt := client.CapturedReq.Messages[1].Content
+		if !strings.Contains(prompt, "74.2 / 100 (Estimasi Personal)") {
+			t.Errorf("expected Indonesian personal label, got: %s", prompt)
+		}
+		if !strings.Contains(prompt, "- Waktu belajar: 4.5 jam") {
+			t.Errorf("expected observed study hours, got: %s", prompt)
+		}
+		low := strings.ToLower(prompt)
+		for _, bad := range []string{"personalized estimate", "estimasi awal", "baseline", "catatan khusus"} {
+			if strings.Contains(low, bad) {
+				t.Errorf("personal prompt should not contain %q: %s", bad, prompt)
+			}
+		}
+	})
+
+	t.Run("baseline profile with imputed study hours marks study as unrecorded", func(t *testing.T) {
+		pred := &models.ProductivityPrediction{
+			ID:                 uuid.New(),
+			UserID:             userID,
+			PredictedScore:     50.8,
+			StudyHours:         5.25,
+			IsBaseline:         true,
+			StateLabel:         "Baseline Estimate",
+			UnrecordedFeatures: []string{"study_hours", "sleep_hours"},
+		}
+		client := &mockGroqClient{Response: replyResp}
+		svc := services.NewAIService(client, &mockAITaskRepo{}, &mockAIStudyRepo{}, &mockAIFocusRepo{}, &mockAILifestyleRepo{}, &mockAIPredictionRepo{latest: pred}, &mockAIRecRepo{})
+
+		if _, err := svc.ExplainPrediction(context.Background(), userID, nil); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		prompt := client.CapturedReq.Messages[1].Content
+		if !strings.Contains(prompt, "50.8 / 100 (Estimasi Awal)") {
+			t.Errorf("expected Indonesian baseline label, got: %s", prompt)
+		}
+		if !strings.Contains(prompt, "- Waktu belajar: belum tercatat") || strings.Contains(prompt, "5.2 jam") {
+			t.Errorf("expected imputed study hours marked unrecorded, got: %s", prompt)
+		}
+		if !strings.Contains(prompt, "CATATAN KHUSUS") {
+			t.Errorf("expected baseline notice for baseline profile")
+		}
+		if strings.Contains(prompt, "Baseline Estimate") {
+			t.Errorf("unexpected English label in prompt: %s", prompt)
+		}
+	})
+}
+
+func TestAIService_Chat_IndonesianStateLabel(t *testing.T) {
+	userID := uuid.New()
+	client := &mockGroqClient{
+		Response: &groq.ChatCompletionResponse{
+			Model:   "openai/gpt-oss-20b",
+			Choices: []groq.ChatChoice{{Message: groq.ChatMessage{Content: "Oke, semangat belajar."}}},
+		},
+	}
+	predRepo := &mockAIPredictionRepo{
+		latest: &models.ProductivityPrediction{
+			UserID:         userID,
+			PredictedScore: 41.0,
+			IsBaseline:     true,
+			StateLabel:     "Baseline Estimate",
+		},
+	}
+	svc := services.NewAIService(client, &mockAITaskRepo{}, &mockAIStudyRepo{}, &mockAIFocusRepo{}, &mockAILifestyleRepo{}, predRepo, &mockAIRecRepo{})
+
+	if _, err := svc.Chat(context.Background(), userID, "Gimana cara fokus?"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	content := client.CapturedReq.Messages[1].Content
+	if !strings.Contains(content, "41.0/100 (Estimasi Awal)") || strings.Contains(content, "Baseline Estimate") {
+		t.Errorf("expected Indonesian baseline label in chat context, got: %s", content)
+	}
+}
+
+func TestAIService_EmptyContentWithFinishReasonLengthFallback(t *testing.T) {
+	userID := uuid.New()
+	client := &mockGroqClient{
+		Response: &groq.ChatCompletionResponse{
+			Model: "openai/gpt-oss-20b",
+			Choices: []groq.ChatChoice{
+				{
+					FinishReason: "length",
+					Message:      groq.ChatMessage{Role: "assistant", Content: "", Reasoning: "long reasoning trace..."},
+				},
+			},
+			Usage: groq.UsageStats{PromptTokens: 400, CompletionTokens: 1024, TotalTokens: 1424},
+		},
+	}
+	svc := services.NewAIService(client, &mockAITaskRepo{}, &mockAIStudyRepo{}, &mockAIFocusRepo{}, &mockAILifestyleRepo{}, &mockAIPredictionRepo{}, &mockAIRecRepo{})
+
+	resp, err := svc.GenerateStudyPlan(context.Background(), userID)
+	if err != nil {
+		t.Fatalf("expected graceful fallback instead of error, got: %v", err)
+	}
+	if !strings.Contains(resp.Reply, "belum dapat menyusun rencana belajar") {
+		t.Errorf("unexpected fallback reply: %s", resp.Reply)
+	}
+	if resp.TokensUsed != 1424 {
+		t.Errorf("expected TokensUsed=1424, got %d", resp.TokensUsed)
 	}
 }

@@ -129,7 +129,10 @@ func BuildScoreInterpretation(
 	var negativeAdvice []string
 
 	for _, d := range defs {
-		contrib := ((d.value - d.mean) / d.scale) * d.coef
+		contrib := 0.0
+		if !d.imputed {
+			contrib = ((d.value - d.mean) / d.scale) * d.coef
+		}
 		impact := math.Round(contrib*10) / 10
 
 		direction := "neutral"

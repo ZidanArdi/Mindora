@@ -4,7 +4,7 @@ import { Button, SparklesIcon } from '../../components/atoms';
 import { productivityService } from '../../services/productivityService';
 import type { LifestyleRecord, UpsertLifestylePayload, UserProfile } from '../../types';
 import { useAuth } from '../../hooks';
-import { formatDate } from '../../utils/i18n';
+import { formatDate, getJakartaDateString } from '../../utils/i18n';
 
 interface DropdownOption {
   value: string;
@@ -139,8 +139,8 @@ export default function LifestyleTrackingPage() {
         workspaceName: 'Ruang Kerja Akademik',
       };
 
-  // Selected date in YYYY-MM-DD format
-  const [todayString] = useState(() => new Date().toISOString().split('T')[0]);
+  // Selected date in YYYY-MM-DD format (WIB)
+  const [todayString] = useState(() => getJakartaDateString());
   const [selectedDate, setSelectedDate] = useState<string>(todayString);
 
   // 8 Canonical Lifestyle Variables (stored as string in form to preserve empty/NULL state)

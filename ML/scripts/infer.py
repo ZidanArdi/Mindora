@@ -5,11 +5,8 @@ Usage:
 """
 
 import os
-import sys
 import json
 import argparse
-import joblib
-import numpy as np
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_META = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "models", "model_metadata.json"))
@@ -28,7 +25,6 @@ def predict(study_hours: float, sleep_hours: float, phone_hours: float, stress_l
 
     # Calculate using metadata weights directly
     feats = meta["features"]
-    scaled_feats = []
     inputs = [study_hours, sleep_hours, phone_hours, stress_level]
 
     dot_product = 0.0
@@ -62,7 +58,7 @@ def main():
     parser.add_argument("--study", type=float, default=4.0, help="Study hours per day")
     parser.add_argument("--sleep", type=float, default=7.0, help="Sleep hours")
     parser.add_argument("--phone", type=float, default=2.5, help="Phone usage hours")
-    parser.add_argument("--stress", type=float, default=4.0, help="Stress level (1-10)")
+    parser.add_argument("--stress", type=float, default=5.0, help="Stress level (1-10)")
     args = parser.parse_args()
 
     res = predict(args.study, args.sleep, args.phone, args.stress)

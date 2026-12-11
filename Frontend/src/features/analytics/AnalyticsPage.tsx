@@ -19,6 +19,8 @@ import {
   translatePredictionState,
   translatePredictionDescription,
   formatTargetDate,
+  getJakartaDateString,
+  JAKARTA_TIMEZONE,
 } from '../../utils/i18n';
 
 export default function AnalyticsPage() {
@@ -41,9 +43,9 @@ export default function AnalyticsPage() {
   const [latestPrediction, setLatestPrediction] = useState<ProductivityPrediction | null>(null);
   const [predictionHistory, setPredictionHistory] = useState<PredictionHistoryResponse | null>(null);
 
-  // Selected date filter (default today)
+  // Selected date filter (default today in WIB)
   const [selectedDate, setSelectedDate] = useState<string>(() => {
-    return new Date().toISOString().split('T')[0];
+    return getJakartaDateString();
   });
 
   const displayUser: UserProfile = user
@@ -130,6 +132,7 @@ export default function AnalyticsPage() {
     try {
       const newPred = await productivityService.createPrediction({
         date: selectedDate,
+        timezone: JAKARTA_TIMEZONE,
       });
       setLatestPrediction(newPred);
       // Reload history

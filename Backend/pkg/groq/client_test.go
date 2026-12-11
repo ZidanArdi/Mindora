@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -178,5 +179,87 @@ func TestGroqClient_Timeout(t *testing.T) {
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected context.DeadlineExceeded, got: %v", err)
+	}
+}
+
+func TestClient_CreateChatCompletion_Retry429ThenSuccess(t *testing.T) {
+	var attempts atomic.Int32
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := attempts.Add(1)
+		if n == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"message":"rate limited"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(groq.ChatCompletionResponse{
+			Model:   "openai/gpt-oss-20b",
+			Choices: []groq.ChatChoice{{Message: groq.ChatMessage{Role: "assistant", Content: "OK"}}},
+		})
+	}))
+	defer mockServer.Close()
+
+	client := groq.NewClient("dummy-key", "openai/gpt-oss-20b", mockServer.URL, 5*time.Second)
+	res, err := client.CreateChatCompletion(context.Background(), groq.ChatCompletionRequest{
+		Messages: []groq.ChatMessage{{Role: "user", Content: "Ping"}},
+	})
+	if err != nil {
+		t.Fatalf("expected success after retry, got: %v", err)
+	}
+	if attempts.Load() != 2 {
+		t.Fatalf("expected 2 attempts, got %d", attempts.Load())
+	}
+	if res.Choices[0].Message.Content != "OK" {
+		t.Fatalf("unexpected content: %s", res.Choices[0].Message.Content)
+	}
+}
+
+func TestClient_CreateChatCompletion_RetryRespectsContextCancel(t *testing.T) {
+	var attempts atomic.Int32
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.Header().Set("Retry-After", "5")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer mockServer.Close()
+
+	client := groq.NewClient("dummy-key", "openai/gpt-oss-20b", mockServer.URL, 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	_, err := client.CreateChatCompletion(ctx, groq.ChatCompletionRequest{
+		Messages: []groq.ChatMessage{{Role: "user", Content: "Ping"}},
+	})
+	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context error, got: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Fatalf("retry sleep did not cancel promptly: took %s", elapsed)
+	}
+	if attempts.Load() != 1 {
+		t.Fatalf("expected 1 attempt before context timeout, got %d", attempts.Load())
+	}
+}
+
+func TestClient_CreateChatCompletion_RetryExhaustedReturnsErrRateLimit(t *testing.T) {
+	var attempts atomic.Int32
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer mockServer.Close()
+
+	client := groq.NewClient("dummy-key", "openai/gpt-oss-20b", mockServer.URL, 5*time.Second)
+	_, err := client.CreateChatCompletion(context.Background(), groq.ChatCompletionRequest{
+		Messages: []groq.ChatMessage{{Role: "user", Content: "Ping"}},
+	})
+	if !errors.Is(err, groq.ErrRateLimitExceeded) {
+		t.Fatalf("expected ErrRateLimitExceeded, got: %v", err)
+	}
+	if attempts.Load() != 3 {
+		t.Fatalf("expected 3 total attempts (1 + 2 retries), got %d", attempts.Load())
 	}
 }

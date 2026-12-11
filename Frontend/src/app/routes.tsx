@@ -1,25 +1,33 @@
+import { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import {
-  UserDashboardPage,
-  AdminDashboardPage,
-  LoginPage,
-  RegisterPage,
-  HomePage,
-  ForbiddenPage,
-  TasksPage,
-  CalendarPage,
-  StudyTrackingPage,
-  FocusTrackingPage,
-  LifestyleTrackingPage,
-  AnalyticsPage,
-  RecommendationsPage,
-  ReportsPage,
-  MessagesPage,
-  ProfilePage,
-  SettingsPage,
-} from '../features';
 import { ProtectedRoute } from '../components/auth/ProtectedRoute';
 import { useAuth } from '../hooks';
+
+const HomePage = lazy(() => import('../features/home/HomePage'));
+const LoginPage = lazy(() => import('../features/auth/LoginPage'));
+const RegisterPage = lazy(() => import('../features/auth/RegisterPage'));
+const ForbiddenPage = lazy(() => import('../features/common/ForbiddenPage'));
+const UserDashboardPage = lazy(() => import('../features/dashboard/UserDashboardPage'));
+const TasksPage = lazy(() => import('../features/tasks/TasksPage'));
+const CalendarPage = lazy(() => import('../features/calendar/CalendarPage'));
+const StudyTrackingPage = lazy(() => import('../features/study/StudyTrackingPage'));
+const FocusTrackingPage = lazy(() => import('../features/focus/FocusTrackingPage'));
+const LifestyleTrackingPage = lazy(() => import('../features/lifestyle/LifestyleTrackingPage'));
+const AnalyticsPage = lazy(() => import('../features/analytics/AnalyticsPage'));
+const MessagesPage = lazy(() => import('../features/messages/MessagesPage'));
+const ReportsPage = lazy(() => import('../features/reports/ReportsPage'));
+const RecommendationsPage = lazy(() => import('../features/recommendations/RecommendationsPage'));
+const ProfilePage = lazy(() => import('../features/profile/ProfilePage'));
+const SettingsPage = lazy(() => import('../features/settings/SettingsPage'));
+const AdminDashboardPage = lazy(() => import('../features/admin/AdminDashboardPage'));
+
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-screen bg-surface-muted flex items-center justify-center p-4">
+      <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+}
 
 function UnknownRouteRedirect() {
   const { user, isAuthenticated } = useAuth();
@@ -31,7 +39,8 @@ function UnknownRouteRedirect() {
 
 export function AppRoutes() {
   return (
-    <Routes>
+    <Suspense fallback={<RouteLoadingFallback />}>
+      <Routes>
       {/* Public Guest Routes */}
       <Route path="/" element={<HomePage />} />
       <Route path="/login" element={<LoginPage />} />
@@ -163,6 +172,7 @@ export function AppRoutes() {
 
       {/* Catch-all route: smart redirect based on session status */}
       <Route path="*" element={<UnknownRouteRedirect />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

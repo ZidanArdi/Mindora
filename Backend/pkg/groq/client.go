@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -129,6 +130,41 @@ func (c *clientImpl) GetModel() string {
 	return c.model
 }
 
+const (
+	maxTransientRetries = 2
+	maxRetryAfterWait   = 5 * time.Second
+)
+
+var retryBackoffs = [maxTransientRetries]time.Duration{
+	250 * time.Millisecond,
+	500 * time.Millisecond,
+}
+
+func shouldRetryStatus(code int) bool {
+	return code == http.StatusTooManyRequests ||
+		code == http.StatusBadGateway ||
+		code == http.StatusServiceUnavailable ||
+		code == http.StatusGatewayTimeout
+}
+
+func parseRetryAfter(val string, now time.Time) (time.Duration, bool) {
+	trimmed := strings.TrimSpace(val)
+	if trimmed == "" {
+		return 0, false
+	}
+	if secs, err := strconv.ParseFloat(trimmed, 64); err == nil && secs >= 0 {
+		return time.Duration(secs * float64(time.Second)), true
+	}
+	if t, err := http.ParseTime(trimmed); err == nil {
+		d := t.Sub(now)
+		if d < 0 {
+			d = 0
+		}
+		return d, true
+	}
+	return 0, false
+}
+
 func (c *clientImpl) CreateChatCompletion(ctx context.Context, req ChatCompletionRequest) (*ChatCompletionResponse, error) {
 	if c.apiKey == "" {
 		return nil, ErrMissingAPIKey
@@ -148,9 +184,44 @@ func (c *clientImpl) CreateChatCompletion(ctx context.Context, req ChatCompletio
 	}
 
 	url := fmt.Sprintf("%s/chat/completions", c.baseURL)
+	for attempt := 0; attempt <= maxTransientRetries; attempt++ {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+
+		completionResp, statusCode, retryAfter, err := c.doAttempt(ctx, url, reqBodyBytes)
+		if err == nil {
+			return completionResp, nil
+		}
+		if attempt == maxTransientRetries || !shouldRetryStatus(statusCode) {
+			return nil, err
+		}
+
+		wait := retryBackoffs[attempt]
+		if parsed, ok := parseRetryAfter(retryAfter, time.Now()); ok {
+			wait = parsed
+		}
+		if wait > maxRetryAfterWait {
+			wait = maxRetryAfterWait
+		}
+		if wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, ctx.Err()
+			}
+		}
+	}
+
+	return nil, ErrServiceUnavailable
+}
+
+func (c *clientImpl) doAttempt(ctx context.Context, url string, reqBodyBytes []byte) (*ChatCompletionResponse, int, string, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBodyBytes))
 	if err != nil {
-		return nil, fmt.Errorf("failed to create http request: %w", err)
+		return nil, 0, "", fmt.Errorf("failed to create http request: %w", err)
 	}
 
 	httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
@@ -160,45 +231,46 @@ func (c *clientImpl) CreateChatCompletion(ctx context.Context, req ChatCompletio
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {
-			return nil, ctx.Err()
+			return nil, 0, "", ctx.Err()
 		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "timeout") || strings.Contains(strings.ToLower(err.Error()), "deadline exceeded") {
-			return nil, fmt.Errorf("groq request timed out: %w", context.DeadlineExceeded)
+			return nil, 0, "", fmt.Errorf("groq request timed out: %w", context.DeadlineExceeded)
 		}
-		return nil, fmt.Errorf("network error communicating with groq: %w", err)
+		return nil, 0, "", fmt.Errorf("network error communicating with groq: %w", err)
 	}
 	defer resp.Body.Close()
 
 	respBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read groq response body: %w", err)
+		return nil, resp.StatusCode, "", fmt.Errorf("failed to read groq response body: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		retryAfter := resp.Header.Get("Retry-After")
 		switch resp.StatusCode {
 		case http.StatusUnauthorized:
-			return nil, ErrUnauthorized
+			return nil, resp.StatusCode, retryAfter, ErrUnauthorized
 		case http.StatusTooManyRequests:
-			return nil, ErrRateLimitExceeded
+			return nil, resp.StatusCode, retryAfter, ErrRateLimitExceeded
 		case http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusGatewayTimeout:
-			return nil, ErrServiceUnavailable
+			return nil, resp.StatusCode, retryAfter, ErrServiceUnavailable
 		default:
 			var apiErr APIError
 			if jsonErr := json.Unmarshal(respBytes, &apiErr); jsonErr == nil && apiErr.Error.Message != "" {
-				return nil, fmt.Errorf("groq api error (status %d): %s", resp.StatusCode, apiErr.Error.Message)
+				return nil, resp.StatusCode, retryAfter, fmt.Errorf("groq api error (status %d): %s", resp.StatusCode, apiErr.Error.Message)
 			}
-			return nil, fmt.Errorf("groq api error with status %d", resp.StatusCode)
+			return nil, resp.StatusCode, retryAfter, fmt.Errorf("groq api error with status %d", resp.StatusCode)
 		}
 	}
 
 	var completionResp ChatCompletionResponse
 	if err := json.Unmarshal(respBytes, &completionResp); err != nil {
-		return nil, fmt.Errorf("failed to parse groq response json: %w", err)
+		return nil, resp.StatusCode, "", fmt.Errorf("failed to parse groq response json: %w", err)
 	}
 
 	if len(completionResp.Choices) == 0 {
-		return nil, errors.New("groq returned completion with zero choices")
+		return nil, resp.StatusCode, "", errors.New("groq returned completion with zero choices")
 	}
 
-	return &completionResp, nil
+	return &completionResp, resp.StatusCode, "", nil
 }

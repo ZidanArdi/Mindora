@@ -65,24 +65,34 @@ type PredictionRequest struct {
 
 // PredictionResponse represents the verified prediction output.
 type PredictionResponse struct {
-	ID                 uuid.UUID              `json:"id"`
-	PredictedScore     float64                `json:"predicted_score"`
-	ModelVersion       string                 `json:"model_version"`
-	Algorithm          string                 `json:"algorithm"`
-	PredictionDate     string                 `json:"prediction_date"`
-	StudyHours         float64                `json:"study_hours"`
-	SleepHours         *float64               `json:"sleep_hours,omitempty"`
-	PhoneUsageHours    *float64               `json:"phone_usage_hours,omitempty"`
-	StressLevel        *int                   `json:"stress_level,omitempty"`
-	PredictionState    string                 `json:"prediction_state"`
-	StateLabel         string                 `json:"state_label"`
-	StateDescription   string                 `json:"state_description"`
-	IsBaseline         bool                   `json:"is_baseline"`
-	UnrecordedFeatures []string               `json:"unrecorded_features"`
-	FeaturesSnapshot   map[string]interface{}      `json:"features_snapshot"`
-	Interpretation     *models.ScoreInterpretation `json:"interpretation,omitempty"`
-	Disclaimer         string                      `json:"disclaimer"`
-	CreatedAt          time.Time                   `json:"created_at"`
+	ID                    uuid.UUID                       `json:"id"`
+	UserID                uuid.UUID                       `json:"user_id"`
+	PredictedScore        float64                         `json:"predicted_score"`
+	ProductivityCategory  string                          `json:"productivity_category"`
+	ModelVersion          string                          `json:"model_version"`
+	Algorithm             string                          `json:"algorithm"`
+	PredictionDate        string                          `json:"prediction_date"`
+	StudyHours            float64                         `json:"study_hours"`
+	SleepHours            *float64                        `json:"sleep_hours,omitempty"`
+	PhoneUsageHours       *float64                        `json:"phone_usage_hours,omitempty"`
+	StressLevel           *int                            `json:"stress_level,omitempty"`
+	PredictionState       string                          `json:"prediction_state"`
+	StateLabel            string                          `json:"state_label"`
+	StateDescription      string                          `json:"state_description"`
+	IsBaseline            bool                            `json:"is_baseline"`
+	UnrecordedFeatures    []string                        `json:"unrecorded_features"`
+	FeaturesSnapshot      map[string]interface{}          `json:"features_snapshot"`
+	Interpretation        *models.ScoreInterpretation     `json:"interpretation,omitempty"`
+	LLMStatus             string                          `json:"llm_status"`
+	LLMInterpretation     *string                         `json:"llm_interpretation,omitempty"`
+	LLMRecommendations    models.JSONB                    `json:"llm_recommendations"`
+	LLMModel              *string                         `json:"llm_model,omitempty"`
+	LLMError              *string                         `json:"llm_error,omitempty"`
+	LLMGeneratedAt        *time.Time                      `json:"llm_generated_at,omitempty"`
+	LLMAttempts           int                             `json:"llm_attempts"`
+	LinkedRecommendations []models.Recommendation         `json:"linked_recommendations,omitempty"`
+	Disclaimer            string                          `json:"disclaimer"`
+	CreatedAt             time.Time                       `json:"created_at"`
 }
 
 type PredictionService interface {
@@ -90,12 +100,14 @@ type PredictionService interface {
 	GetHistory(ctx context.Context, userID uuid.UUID, page, limit int) ([]models.ProductivityPrediction, int64, error)
 	GetByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*models.ProductivityPrediction, error)
 	SetPostPredictHook(fn func(ctx context.Context, userID uuid.UUID))
+	SetRecommendationRepo(repo repositories.RecommendationRepository)
 }
 
 type predictionService struct {
 	predictionRepo  repositories.PredictionRepository
 	studyRepo       repositories.StudyRepository
 	lifestyleRepo   repositories.LifestyleRepository
+	recRepo         repositories.RecommendationRepository
 	postPredictHook func(ctx context.Context, userID uuid.UUID)
 }
 
@@ -113,6 +125,10 @@ func NewPredictionService(
 
 func (s *predictionService) SetPostPredictHook(fn func(ctx context.Context, userID uuid.UUID)) {
 	s.postPredictHook = fn
+}
+
+func (s *predictionService) SetRecommendationRepo(repo repositories.RecommendationRepository) {
+	s.recRepo = repo
 }
 
 // parseTimezone parses timezone name or falls back to UTC.
@@ -281,15 +297,23 @@ func (s *predictionService) Predict(ctx context.Context, userID uuid.UUID, req P
 		stateDesc = DescBaseline
 	}
 
-	// 3. Compute Ridge Regression Score
-	// Feature 0: study_hours_per_day
-	scaledStudy := (studyHoursSupplied - StudyHoursMean) / StudyHoursScale
-	// Feature 1: sleep_hours
-	scaledSleep := (sleepHoursSupplied - SleepHoursMean) / SleepHoursScale
-	// Feature 2: phone_usage_hours
-	scaledPhone := (phoneHoursSupplied - PhoneHoursMean) / PhoneHoursScale
-	// Feature 3: stress_level
-	scaledStress := (float64(stressLevelSupplied) - StressLevelMean) / StressLevelScale
+	// 3. Compute Ridge Regression Score (imputed features map to exact training mean => z_j = 0.0)
+	scaledStudy := 0.0
+	if !studyImputed {
+		scaledStudy = (studyHoursSupplied - StudyHoursMean) / StudyHoursScale
+	}
+	scaledSleep := 0.0
+	if !sleepImputed {
+		scaledSleep = (sleepHoursSupplied - SleepHoursMean) / SleepHoursScale
+	}
+	scaledPhone := 0.0
+	if !phoneImputed {
+		scaledPhone = (phoneHoursSupplied - PhoneHoursMean) / PhoneHoursScale
+	}
+	scaledStress := 0.0
+	if !stressImputed {
+		scaledStress = (float64(stressLevelSupplied) - StressLevelMean) / StressLevelScale
+	}
 
 	rawScore := ModelIntercept +
 		(scaledStudy * StudyHoursCoef) +
@@ -348,7 +372,6 @@ func (s *predictionService) Predict(ctx context.Context, userID uuid.UUID, req P
 
 		"model_version":        ModelVersionCurrent,
 		"algorithm":            ModelAlgorithmName,
-		"raw_score":            math.Round(rawScore*10000) / 10000,
 		"disclaimer":           ModelDisclaimerText,
 		"prediction_timestamp": time.Now().UTC().Format(time.RFC3339),
 	}
@@ -369,23 +392,27 @@ func (s *predictionService) Predict(ctx context.Context, userID uuid.UUID, req P
 
 	// 5. Persist Prediction Record
 	predictionModel := &models.ProductivityPrediction{
-		ID:                 uuid.New(),
-		UserID:             userID,
-		PredictedScore:     predictedScore,
-		ModelVersion:       ModelVersionCurrent,
-		StudyHours:         studyHoursSupplied,
-		SleepHours:         sleepHoursObserved,
-		PhoneUsageHours:    phoneHoursObserved,
-		StressLevel:        stressLevelObserved,
-		FeaturesSnapshot:   string(snapshotJSON),
-		PredictionDate:     targetDate,
-		CreatedAt:          time.Now().UTC(),
-		PredictionState:    predState,
-		StateLabel:         stateLabel,
-		StateDescription:   stateDesc,
-		IsBaseline:         isBaseline,
-		UnrecordedFeatures: unrecordedFeatures,
-		Interpretation:     interpretation,
+		ID:                   uuid.New(),
+		UserID:               userID,
+		PredictedScore:       predictedScore,
+		ProductivityCategory: interpretation.Category,
+		ModelVersion:         ModelVersionCurrent,
+		StudyHours:           studyHoursSupplied,
+		SleepHours:           sleepHoursObserved,
+		PhoneUsageHours:      phoneHoursObserved,
+		StressLevel:          stressLevelObserved,
+		FeaturesSnapshot:     string(snapshotJSON),
+		PredictionDate:       targetDate,
+		LLMStatus:            models.LLMStatusPending,
+		LLMRecommendations:   models.JSONB([]byte("[]")),
+		CreatedAt:            time.Now().UTC(),
+		Algorithm:            ModelAlgorithmName,
+		PredictionState:      predState,
+		StateLabel:           stateLabel,
+		StateDescription:     stateDesc,
+		IsBaseline:           isBaseline,
+		UnrecordedFeatures:   unrecordedFeatures,
+		Interpretation:       interpretation,
 	}
 
 	if err := s.predictionRepo.Create(ctx, predictionModel); err != nil {
@@ -397,24 +424,29 @@ func (s *predictionService) Predict(ctx context.Context, userID uuid.UUID, req P
 	}
 
 	return &PredictionResponse{
-		ID:                 predictionModel.ID,
-		PredictedScore:     predictionModel.PredictedScore,
-		ModelVersion:       predictionModel.ModelVersion,
-		Algorithm:          ModelAlgorithmName,
-		PredictionDate:     targetDate.Format("2006-01-02"),
-		StudyHours:         studyHoursSupplied,
-		SleepHours:         sleepHoursObserved,
-		PhoneUsageHours:    phoneHoursObserved,
-		StressLevel:        stressLevelObserved,
-		PredictionState:    predState,
-		StateLabel:         stateLabel,
-		StateDescription:   stateDesc,
-		IsBaseline:         isBaseline,
-		UnrecordedFeatures: unrecordedFeatures,
-		FeaturesSnapshot:   featuresSnapshot,
-		Interpretation:     interpretation,
-		Disclaimer:         ModelDisclaimerText,
-		CreatedAt:          predictionModel.CreatedAt,
+		ID:                   predictionModel.ID,
+		UserID:               predictionModel.UserID,
+		PredictedScore:       predictionModel.PredictedScore,
+		ProductivityCategory: predictionModel.ProductivityCategory,
+		ModelVersion:         predictionModel.ModelVersion,
+		Algorithm:            ModelAlgorithmName,
+		PredictionDate:       targetDate.Format("2006-01-02"),
+		StudyHours:           studyHoursSupplied,
+		SleepHours:           sleepHoursObserved,
+		PhoneUsageHours:      phoneHoursObserved,
+		StressLevel:          stressLevelObserved,
+		PredictionState:      predState,
+		StateLabel:           stateLabel,
+		StateDescription:     stateDesc,
+		IsBaseline:           isBaseline,
+		UnrecordedFeatures:   unrecordedFeatures,
+		FeaturesSnapshot:     featuresSnapshot,
+		Interpretation:       interpretation,
+		LLMStatus:            predictionModel.LLMStatus,
+		LLMRecommendations:   predictionModel.LLMRecommendations,
+		LLMAttempts:          0,
+		Disclaimer:           ModelDisclaimerText,
+		CreatedAt:            predictionModel.CreatedAt,
 	}, nil
 }
 
@@ -426,9 +458,48 @@ func (s *predictionService) GetHistory(ctx context.Context, userID uuid.UUID, pa
 		limit = 10
 	}
 	offset := (page - 1) * limit
-	return s.predictionRepo.FindHistory(ctx, userID, limit, offset)
+	items, total, err := s.predictionRepo.FindHistory(ctx, userID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	s.hydrateLinkedRecommendations(ctx, userID, items)
+	return items, total, nil
 }
 
 func (s *predictionService) GetByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*models.ProductivityPrediction, error) {
-	return s.predictionRepo.FindByID(ctx, id, userID)
+	pred, err := s.predictionRepo.FindByID(ctx, id, userID)
+	if err != nil {
+		return nil, err
+	}
+	if s.recRepo != nil {
+		if recs, recErr := s.recRepo.FindByPredictionIDs(ctx, userID, []uuid.UUID{pred.ID}); recErr == nil {
+			pred.LinkedRecommendations = recs
+		}
+	}
+	return pred, nil
+}
+
+func (s *predictionService) hydrateLinkedRecommendations(ctx context.Context, userID uuid.UUID, preds []models.ProductivityPrediction) {
+	if s.recRepo == nil || len(preds) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(preds))
+	for i := range preds {
+		ids = append(ids, preds[i].ID)
+	}
+	recs, err := s.recRepo.FindByPredictionIDs(ctx, userID, ids)
+	if err != nil || len(recs) == 0 {
+		return
+	}
+	byPred := make(map[uuid.UUID][]models.Recommendation)
+	for _, rec := range recs {
+		if rec.PredictionID != nil {
+			byPred[*rec.PredictionID] = append(byPred[*rec.PredictionID], rec)
+		}
+	}
+	for i := range preds {
+		if linked, ok := byPred[preds[i].ID]; ok {
+			preds[i].LinkedRecommendations = linked
+		}
+	}
 }
