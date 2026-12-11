@@ -53,6 +53,19 @@ def score_in_text(score_str, text):
     return re.search(r"(?<![\d.,])" + re.escape(ip) + r"[.,]" + re.escape(dp) + r"(?!\d)", text) is not None
 
 
+def score_in_text_loose(score_str, text):
+    """Like score_in_text, but a score ending in .0 may also be written as the bare integer (35.0 -> 35)."""
+    if score_in_text(score_str, text):
+        return True
+    ip, dp = score_str.split(".")
+    return dp == "0" and re.search(r"(?<![\d.,])" + re.escape(ip) + r"(?![\d]|[.,]\d)", text) is not None
+
+
+def number_in_text(value_str, text):
+    """value_str like '5.2' written with dot or comma as a standalone number (finding #3 check)."""
+    return score_in_text(value_str, text)
+
+
 def has_keyword(text, kws):
     t = text.lower()
     return any(re.search(r"\b" + re.escape(k) + r"\b", t) for k in kws)
@@ -88,19 +101,26 @@ def load(run_dir):
 
 def e1_metrics(recs):
     ok = [r for r in recs if r["endpoint"] == "explain" and r["status"] == "ok" and not r["fallback_reply"]]
-    fid = bd_rec = bd_rec_s = bd_fp = bd_fp_s = fmt = leak = 0
+    fid = fid_l = bd_rec = bd_rec_s = bd_fp = bd_fp_s = fmt = leak = 0
     nb = npers = 0
+    imp_n = imp_shown = 0
     viol_counts = {k: 0 for k in FORMAT_RULES}
     per_item = []
     for r in ok:
         m = re.search(r"Skor Produktivitas: (\d+\.\d) / 100", user_msg(r))
         out = r["output"]
         s_ok = bool(m) and score_in_text(m.group(1), out)
+        s_ok_l = bool(m) and score_in_text_loose(m.group(1), out)
         base = r["input"]["status"] == "baseline"
         kw, kws = has_keyword(out, BASELINE_KEYWORDS), has_keyword(out, BASELINE_KEYWORDS_STRICT)
         v = format_violations(out)
         lk = has_keyword(out, LEAK_TERMS)
-        fid += s_ok
+        # finding #3: imputed study hours (population mean) presented in the output as if recorded
+        study_imp = "study_hours" in (r["input"].get("null_features") or [])
+        imp_val = f"{r['input']['prediction']['study_hours']:.1f}" if study_imp else None
+        shown = study_imp and number_in_text(imp_val, out)
+        imp_n += study_imp; imp_shown += shown
+        fid += s_ok; fid_l += s_ok_l
         if base:
             nb += 1; bd_rec += kw; bd_rec_s += kws
         else:
@@ -111,13 +131,16 @@ def e1_metrics(recs):
         leak += lk
         per_item.append({"item_id": r["item_id"], "status": r["input"]["status"], "band": r["input"]["band"],
                          "score_in_prompt": m.group(1) if m else None, "score_fidelity": s_ok,
+                         "score_fidelity_loose": s_ok_l,
                          "baseline_keyword": kw, "baseline_keyword_strict": kws,
-                         "format_violations": v, "language_leak": lk})
+                         "format_violations": v, "language_leak": lk,
+                         "study_imputed": study_imp, "imputed_study_shown": shown})
     n = len(ok)
     return {
         "n_scored": n,
         "note": "dihitung pada output status=ok dan bukan fallback",
         "score_fidelity": prop(fid, n),
+        "score_fidelity_loose": prop(fid_l, n),
         "baseline_disclosure_recall": prop(bd_rec, nb),
         "baseline_disclosure_false_positive": prop(bd_fp, npers),
         "baseline_disclosure_recall_strict": prop(bd_rec_s, nb),
@@ -125,6 +148,7 @@ def e1_metrics(recs):
         "format_compliance": prop(fmt, n),
         "format_violation_counts": viol_counts,
         "language_leak": prop(leak, n),
+        "imputed_study_shown": prop(imp_shown, imp_n),
         "per_item": per_item,
     }
 
@@ -168,11 +192,13 @@ def markdown(run_id, e1, op):
     L = [f"# Hasil preliminary `{run_id}`", "", "Proporsi: k/n = persen [Wilson 95% CI].", "",
          f"## E1 ExplainPrediction (n = {e1['n_scored']} output ok non-fallback)", "", "| Metrik | Hasil |", "|---|---|"]
     for k, label in [("score_fidelity", "score_fidelity (string skor prompt muncul di output, koma/titik)"),
+                     ("score_fidelity_loose", "  score_fidelity longgar (skor X.0 boleh ditulis X)"),
                      ("baseline_disclosure_recall", "baseline_disclosure recall (profil baseline)"),
                      ("baseline_disclosure_false_positive", "baseline_disclosure false positive (profil personal)"),
                      ("baseline_disclosure_recall_strict", "  sensitivitas: recall tanpa kata 'awal'"),
                      ("baseline_disclosure_false_positive_strict", "  sensitivitas: FP tanpa kata 'awal'"),
-                     ("format_compliance", "format_compliance"), ("language_leak", "language_leak (istilah Inggris di output)")]:
+                     ("format_compliance", "format_compliance"), ("language_leak", "language_leak (istilah Inggris di output)"),
+                     ("imputed_study_shown", "imputed_study_shown (jam belajar hasil imputasi disebut di output; profil study NULL)")]:
         L.append(f"| {label} | {fmt_p(e1[k])} |")
     L += ["", f"Pelanggaran format: {e1['format_violation_counts']}", "",
           "## Operasional", "", "| | explain | chat | semua |", "|---|---|---|---|"]
@@ -210,7 +236,7 @@ def export_csv(recs, path):
     return len(rows)
 
 
-def main(run_dir):
+def main(run_dir, prefix="prelim"):
     run_dir = os.path.abspath(run_dir)
     run_id = os.path.basename(run_dir)
     recs = load(run_dir)
@@ -219,19 +245,21 @@ def main(run_dir):
            "keywords": {"baseline": BASELINE_KEYWORDS, "baseline_strict": BASELINE_KEYWORDS_STRICT, "language_leak": LEAK_TERMS}}
     mdir = os.path.join(run_dir, "metrics")
     os.makedirs(mdir, exist_ok=True)
-    with open(os.path.join(mdir, "prelim_metrics.json"), "w", encoding="utf-8") as fh:
+    names = [f"{prefix}_metrics.json", f"{prefix}_metrics.md"]
+    with open(os.path.join(mdir, names[0]), "w", encoding="utf-8") as fh:
         json.dump(res, fh, indent=1, ensure_ascii=False)
     md = markdown(run_id, e1, op)
-    with open(os.path.join(mdir, "prelim_metrics.md"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(mdir, names[1]), "w", encoding="utf-8") as fh:
         fh.write(md)
     rdir = os.path.join(HERE, "results")
     os.makedirs(rdir, exist_ok=True)
-    for f in ["prelim_metrics.json", "prelim_metrics.md"]:
+    for f in names:
         shutil.copy(os.path.join(mdir, f), os.path.join(rdir, f))
-    n = export_csv(recs, os.path.join(rdir, "prelim_chat_labeling.csv"))
     print(md)
-    print(f"labeling CSV: {n} rows -> results/prelim_chat_labeling.csv")
+    if any(r["endpoint"] == "chat" for r in recs):
+        n = export_csv(recs, os.path.join(rdir, f"{prefix}_chat_labeling.csv"))
+        print(f"labeling CSV: {n} rows -> results/{prefix}_chat_labeling.csv")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:3])

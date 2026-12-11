@@ -172,6 +172,21 @@ func buildPrelimJobs(cfg prelimConfig, dir string) ([]job, error) {
 	return jobs, nil
 }
 
+// filterJobs keeps jobs whose experiment is listed; order and seed-based selection stay identical.
+func filterJobs(jobs []job, exps string) []job {
+	keep := map[string]bool{}
+	for _, e := range strings.Split(exps, ",") {
+		keep[strings.TrimSpace(e)] = true
+	}
+	var out []job
+	for _, j := range jobs {
+		if keep[j.exp] {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
 func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
 func fileSHA(p string) string {
@@ -198,6 +213,8 @@ func cmdRun(args []string) error {
 	cfgPath := fs.String("config", "../ML/eval/config/prelim.json", "config JSON")
 	dsDir := fs.String("datasets", "../ML/eval/datasets", "dataset dir")
 	outRoot := fs.String("out", "../ML/outputs/llm_eval", "output root")
+	exps := fs.String("exp", "E1,E2", "comma-separated experiments to run (selection is unchanged, jobs are only filtered)")
+	label := fs.String("label", "prelim", "run folder suffix")
 	_ = fs.Parse(args)
 
 	cfgBytes, err := os.ReadFile(*cfgPath)
@@ -221,11 +238,15 @@ func cmdRun(args []string) error {
 		return errors.New("GROQ_API_KEY not set (env or Backend/.env)")
 	}
 
-	jobs, err := buildPrelimJobs(cfg, *dsDir)
+	all, err := buildPrelimJobs(cfg, *dsDir)
 	if err != nil {
 		return err
 	}
-	runID := now.Format("20060102-150405") + "_prelim"
+	jobs := filterJobs(all, *exps)
+	if len(jobs) == 0 {
+		return fmt.Errorf("no jobs for -exp %q", *exps)
+	}
+	runID := now.Format("20060102-150405") + "_" + *label
 	dir := filepath.Join(*outRoot, runID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
