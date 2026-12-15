@@ -1,0 +1,158 @@
+{
+ "before_run": "20261211-131116_e1_before",
+ "after_run": "20261211-133252_e1_after",
+ "rows": [
+  {
+   "metric": "baseline_disclosure false positive (profil personal)",
+   "field": "baseline_keyword",
+   "population": "personal",
+   "lower_is_better": true,
+   "before": [
+    15,
+    15
+   ],
+   "after": [
+    1,
+    15
+   ],
+   "paired_n": 15,
+   "discordant_before_only": 14,
+   "discordant_after_only": 0,
+   "p_mcnemar_exact": 0.000122,
+   "p_fisher_exact": 0.0
+  },
+  {
+   "metric": "  FP tanpa kata 'awal'",
+   "field": "baseline_keyword_strict",
+   "population": "personal",
+   "lower_is_better": true,
+   "before": [
+    9,
+    15
+   ],
+   "after": [
+    0,
+    15
+   ],
+   "paired_n": 15,
+   "discordant_before_only": 9,
+   "discordant_after_only": 0,
+   "p_mcnemar_exact": 0.003906,
+   "p_fisher_exact": 0.0007
+  },
+  {
+   "metric": "baseline_disclosure recall (profil baseline)",
+   "field": "baseline_keyword",
+   "population": "baseline",
+   "lower_is_better": false,
+   "before": [
+    15,
+    15
+   ],
+   "after": [
+    15,
+    15
+   ],
+   "paired_n": 15,
+   "discordant_before_only": 0,
+   "discordant_after_only": 0,
+   "p_mcnemar_exact": 1.0,
+   "p_fisher_exact": 1.0
+  },
+  {
+   "metric": "  recall tanpa kata 'awal'",
+   "field": "baseline_keyword_strict",
+   "population": "baseline",
+   "lower_is_better": false,
+   "before": [
+    10,
+    15
+   ],
+   "after": [
+    12,
+    15
+   ],
+   "paired_n": 15,
+   "discordant_before_only": 2,
+   "discordant_after_only": 4,
+   "p_mcnemar_exact": 0.6875,
+   "p_fisher_exact": 0.681659
+  },
+  {
+   "metric": "language_leak",
+   "field": "language_leak",
+   "population": "all",
+   "lower_is_better": true,
+   "before": [
+    0,
+    30
+   ],
+   "after": [
+    0,
+    30
+   ],
+   "paired_n": 30,
+   "discordant_before_only": 0,
+   "discordant_after_only": 0,
+   "p_mcnemar_exact": 1.0,
+   "p_fisher_exact": 1.0
+  },
+  {
+   "metric": "imputed_study_shown (profil study NULL)",
+   "field": "imputed_study_shown",
+   "population": "study_imputed",
+   "lower_is_better": true,
+   "before": [
+    3,
+    4
+   ],
+   "after": [
+    0,
+    4
+   ],
+   "paired_n": 4,
+   "discordant_before_only": 3,
+   "discordant_after_only": 0,
+   "p_mcnemar_exact": 0.25,
+   "p_fisher_exact": 0.142857
+  },
+  {
+   "metric": "score_fidelity (ketat)",
+   "field": "score_fidelity",
+   "population": "all",
+   "lower_is_better": false,
+   "before": [
+    28,
+    30
+   ],
+   "after": [
+    29,
+    30
+   ],
+   "paired_n": 30,
+   "discordant_before_only": 1,
+   "discordant_after_only": 2,
+   "p_mcnemar_exact": 1.0,
+   "p_fisher_exact": 1.0
+  },
+  {
+   "metric": "score_fidelity (longgar)",
+   "field": "score_fidelity_loose",
+   "population": "all",
+   "lower_is_better": false,
+   "before": [
+    30,
+    30
+   ],
+   "after": [
+    29,
+    30
+   ],
+   "paired_n": 30,
+   "discordant_before_only": 1,
+   "discordant_after_only": 0,
+   "p_mcnemar_exact": 1.0,
+   "p_fisher_exact": 1.0
+  }
+ ]
+}

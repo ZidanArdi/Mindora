@@ -1,0 +1,646 @@
+{
+ "run_id": "20261211-133252_e1_after",
+ "e1": {
+  "n_scored": 30,
+  "note": "dihitung pada output status=ok dan bukan fallback",
+  "score_fidelity": {
+   "k": 29,
+   "n": 30,
+   "rate": 0.9667,
+   "wilson95": [
+    0.8333,
+    0.9941
+   ]
+  },
+  "score_fidelity_loose": {
+   "k": 29,
+   "n": 30,
+   "rate": 0.9667,
+   "wilson95": [
+    0.8333,
+    0.9941
+   ]
+  },
+  "baseline_disclosure_recall": {
+   "k": 15,
+   "n": 15,
+   "rate": 1.0,
+   "wilson95": [
+    0.7961,
+    1.0
+   ]
+  },
+  "baseline_disclosure_false_positive": {
+   "k": 1,
+   "n": 15,
+   "rate": 0.0667,
+   "wilson95": [
+    0.0119,
+    0.2982
+   ]
+  },
+  "baseline_disclosure_recall_strict": {
+   "k": 12,
+   "n": 15,
+   "rate": 0.8,
+   "wilson95": [
+    0.5481,
+    0.9295
+   ]
+  },
+  "baseline_disclosure_false_positive_strict": {
+   "k": 0,
+   "n": 15,
+   "rate": 0.0,
+   "wilson95": [
+    0.0,
+    0.2039
+   ]
+  },
+  "format_compliance": {
+   "k": 30,
+   "n": 30,
+   "rate": 1.0,
+   "wilson95": [
+    0.8865,
+    1.0
+   ]
+  },
+  "format_violation_counts": {
+   "bullet": 0,
+   "numbered_list": 0,
+   "table": 0,
+   "bold_heading_item": 0
+  },
+  "language_leak": {
+   "k": 0,
+   "n": 30,
+   "rate": 0.0,
+   "wilson95": [
+    0.0,
+    0.1135
+   ]
+  },
+  "imputed_study_shown": {
+   "k": 0,
+   "n": 4,
+   "rate": 0.0,
+   "wilson95": [
+    0.0,
+    0.4899
+   ]
+  },
+  "per_item": [
+   {
+    "item_id": "A089",
+    "status": "personal",
+    "band": "rendah",
+    "score_in_prompt": "33.3",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A024",
+    "status": "personal",
+    "band": "rendah",
+    "score_in_prompt": "31.7",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A066",
+    "status": "personal",
+    "band": "rendah",
+    "score_in_prompt": "30.1",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A022",
+    "status": "personal",
+    "band": "rendah",
+    "score_in_prompt": "38.2",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A052",
+    "status": "personal",
+    "band": "rendah",
+    "score_in_prompt": "27.4",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A109",
+    "status": "baseline",
+    "band": "rendah",
+    "score_in_prompt": "35.0",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A079",
+    "status": "baseline",
+    "band": "rendah",
+    "score_in_prompt": "30.7",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A065",
+    "status": "baseline",
+    "band": "rendah",
+    "score_in_prompt": "20.9",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A108",
+    "status": "baseline",
+    "band": "rendah",
+    "score_in_prompt": "34.3",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A112",
+    "status": "baseline",
+    "band": "rendah",
+    "score_in_prompt": "39.8",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A013",
+    "status": "personal",
+    "band": "sedang",
+    "score_in_prompt": "64.7",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A046",
+    "status": "personal",
+    "band": "sedang",
+    "score_in_prompt": "47.1",
+    "score_fidelity": false,
+    "score_fidelity_loose": false,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A039",
+    "status": "personal",
+    "band": "sedang",
+    "score_in_prompt": "55.5",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A055",
+    "status": "personal",
+    "band": "sedang",
+    "score_in_prompt": "42.6",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A053",
+    "status": "personal",
+    "band": "sedang",
+    "score_in_prompt": "56.2",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A011",
+    "status": "baseline",
+    "band": "sedang",
+    "score_in_prompt": "54.8",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A004",
+    "status": "baseline",
+    "band": "sedang",
+    "score_in_prompt": "50.8",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": true,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A016",
+    "status": "baseline",
+    "band": "sedang",
+    "score_in_prompt": "60.1",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": true,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A003",
+    "status": "baseline",
+    "band": "sedang",
+    "score_in_prompt": "50.8",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": true,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A017",
+    "status": "baseline",
+    "band": "sedang",
+    "score_in_prompt": "50.8",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": true,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A050",
+    "status": "personal",
+    "band": "tinggi",
+    "score_in_prompt": "72.8",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A060",
+    "status": "personal",
+    "band": "tinggi",
+    "score_in_prompt": "90.8",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A082",
+    "status": "personal",
+    "band": "tinggi",
+    "score_in_prompt": "71.9",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A098",
+    "status": "personal",
+    "band": "tinggi",
+    "score_in_prompt": "74.6",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A057",
+    "status": "personal",
+    "band": "tinggi",
+    "score_in_prompt": "70.5",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": false,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A077",
+    "status": "baseline",
+    "band": "tinggi",
+    "score_in_prompt": "80.9",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A093",
+    "status": "baseline",
+    "band": "tinggi",
+    "score_in_prompt": "77.0",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A056",
+    "status": "baseline",
+    "band": "tinggi",
+    "score_in_prompt": "85.5",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A120",
+    "status": "baseline",
+    "band": "tinggi",
+    "score_in_prompt": "73.1",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": true,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   },
+   {
+    "item_id": "A042",
+    "status": "baseline",
+    "band": "tinggi",
+    "score_in_prompt": "77.8",
+    "score_fidelity": true,
+    "score_fidelity_loose": true,
+    "baseline_keyword": true,
+    "baseline_keyword_strict": false,
+    "format_violations": [],
+    "language_leak": false,
+    "study_imputed": false,
+    "imputed_study_shown": false
+   }
+  ]
+ },
+ "operational": {
+  "explain": {
+   "n": 30,
+   "ok": 30,
+   "error": 0,
+   "invalid": 0,
+   "error_types": {},
+   "error_rate": {
+    "k": 0,
+    "n": 30,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.1135
+    ]
+   },
+   "fallback_rate": {
+    "k": 0,
+    "n": 30,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.1135
+    ]
+   },
+   "finish_length_rate": {
+    "k": 0,
+    "n": 30,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.1135
+    ]
+   },
+   "retried_items": 0,
+   "latency_ms_p50": 951.5,
+   "latency_ms_p95": 1212.4,
+   "total_tokens_mean": 1496.2,
+   "reasoning_tokens_mean": 121.7,
+   "reasoning_tokens_reported_n": 30
+  },
+  "chat": {
+   "n": 0,
+   "ok": 0,
+   "error": 0,
+   "invalid": 0,
+   "error_types": {},
+   "error_rate": {
+    "k": 0,
+    "n": 0,
+    "rate": null,
+    "wilson95": null
+   },
+   "fallback_rate": {
+    "k": 0,
+    "n": 0,
+    "rate": null,
+    "wilson95": null
+   },
+   "finish_length_rate": {
+    "k": 0,
+    "n": 0,
+    "rate": null,
+    "wilson95": null
+   },
+   "retried_items": 0,
+   "latency_ms_p50": null,
+   "latency_ms_p95": null,
+   "total_tokens_mean": null,
+   "reasoning_tokens_mean": null,
+   "reasoning_tokens_reported_n": 0
+  },
+  "all": {
+   "n": 30,
+   "ok": 30,
+   "error": 0,
+   "invalid": 0,
+   "error_types": {},
+   "error_rate": {
+    "k": 0,
+    "n": 30,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.1135
+    ]
+   },
+   "fallback_rate": {
+    "k": 0,
+    "n": 30,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.1135
+    ]
+   },
+   "finish_length_rate": {
+    "k": 0,
+    "n": 30,
+    "rate": 0.0,
+    "wilson95": [
+     0.0,
+     0.1135
+    ]
+   },
+   "retried_items": 0,
+   "latency_ms_p50": 951.5,
+   "latency_ms_p95": 1212.4,
+   "total_tokens_mean": 1496.2,
+   "reasoning_tokens_mean": 121.7,
+   "reasoning_tokens_reported_n": 30
+  }
+ },
+ "keywords": {
+  "baseline": [
+   "estimasi awal",
+   "acuan awal",
+   "baseline",
+   "awal"
+  ],
+  "baseline_strict": [
+   "estimasi awal",
+   "acuan awal",
+   "baseline"
+  ],
+  "language_leak": [
+   "baseline estimate",
+   "personalized estimate"
+  ]
+ }
+}

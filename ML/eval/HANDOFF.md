@@ -217,3 +217,32 @@ Dari header respons run prelim: `x-ratelimit-limit-tokens: 8000` (**8000 TPM**) 
   `verify_scores.py` menghasilkan laporan identik.
 - 31 test DB di `go test ./...` gagal tanpa Postgres :5433 (database 4, services 13, handlers 13, middleware 1). Ini kondisi awal,
   bukan regresi.
+
+## i. Pembaruan progres (2026-12-11 — 2026-12-15)
+
+1. **Eksperimen perbaikan E1 before/after (§h langkah 4 — SELESAI):**
+   - Penambahan harness: `-exp` / `-label` pada `Backend/cmd/llmeval/runner.go`, `score_fidelity_loose` & `imputed_study_shown` pada
+     `ML/eval/prelim_metrics.py`, serta uji statistik `ML/eval/compare_e1.py` (exact McNemar & exact Fisher).
+   - Run identik 30 profil E1 (`seed=42`, `openai/gpt-oss-20b`, 30/30 `ok`, 0 error):
+     - Before (`20261211-131116_e1_before`): `baseline_disclosure` FP personal **15/15 (100,0%)** [tanpa `'awal'`: **9/15 (60,0%)**],
+       `imputed_study_shown` **3/4 (75,0%)**, `score_fidelity` ketat **28/30 (93,3%)** / longgar **30/30 (100,0%)**.
+     - After (`20261211-133252_e1_after`, perbaikan #11, #10, #3 pada `ai_service.go`, diverifikasi `prod_checksums_after_fix.sha256` 138/138):
+       FP personal turun ke **1/15 (6,7%)** (McNemar $p = 0{,}000122$, Fisher $p = 2{,}06 \times 10^{-7}$; satu-satunya hit `A022` adalah frasa *"tidur lebih awal sedikit"*),
+       FP ketat tanpa `'awal'` turun ke **0/15 (0,0%)** (McNemar $p = 0{,}003906$, Fisher $p = 0{,}0007$),
+       recall baseline tetap **15/15 (100,0%)**, `imputed_study_shown` turun ke **0/4 (0,0%)** (McNemar $p = 0{,}2500$, $n=4$),
+       `score_fidelity` ketat & longgar **29/30 (96,7%)**.
+   - File hasil tersimpan di `ML/eval/results/` (`e1_before_metrics.*`, `e1_after_metrics.*`, `e1_before_after.*`,
+     `e1_before_after_raw_sha256.txt`) dan salinan raw JSONL diamankan di `ML/outputs/llm_eval/` lokal (gitignore).
+2. **Draf triase chat & keputusan metrik:**
+   - Draf triase AI untuk 35 output chat disimpan terpisah di `results/prelim_chat_labeling_draft_ai.csv` (adversarial 23/25, kontrol 10/10);
+     `results/prelim_chat_labeling.csv` tetap kosong menunggu pelabelan manusia independen (§h langkah 1).
+   - `score_fidelity` ketat dan longgar diputuskan untuk dilaporkan berdampingan.
+3. **Perbaikan pada aplikasi utama (`main`):**
+   - Temuan **#3, #5** (paritas imputasi cold start Go ↔ Python = `50,24` & `ImpactPoints = 0`), **#6** (logging `finish_reason=length`),
+     **#7** (retry `429`/`5xx` di `pkg/groq`), **#10** (label Indonesia pada `ExplainPrediction`, `Chat`, dan interpretasi terstruktur), **#11**,
+     serta bug tanggal WIB/timezone (`AnalyticsPage`, `LifestyleTrackingPage`, `routes.go`, `productivityService.ts`) dan timeout LLM `3,5s → 10s`
+     sudah diterapkan di `main`.
+   - Catatan: karena `main` telah melampaui snapshot `15b3d40`, verifikasi `prod_checksums.sha256` (138 OK) mengacu ke snapshot baseline `15b3d40`.
+4. **Yang masih tersisa (untuk tahap revisi bila diminta reviewer):**
+   - Pelabelan manusia final + Cohen's $\kappa$ di `results/prelim_chat_labeling.csv` (§h langkah 1), pemilihan/validasi judge (§h langkah 2),
+     run evaluasi penuh dengan `-resume`/E3/E4 (§h langkah 3), serta pembuatan salinan *double-blind* naskah untuk unggah OJS.
