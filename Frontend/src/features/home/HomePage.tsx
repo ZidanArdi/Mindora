@@ -146,7 +146,7 @@ export default function HomePage() {
 
       {/* Footer */}
       <footer className="w-full bg-white border-t border-border py-6 text-center text-xs text-text-muted">
-        <p>Â© 2026 Mindora App. Hak cipta dilindungi undang-undang. Diamankan dengan JWT dan PostgreSQL RBAC.</p>
+        <p>&copy; 2026 Mindora App. Hak cipta dilindungi undang-undang. Diamankan dengan JWT dan PostgreSQL RBAC.</p>
       </footer>
     </div>
   );
