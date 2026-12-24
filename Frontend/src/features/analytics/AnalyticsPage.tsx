@@ -437,59 +437,147 @@ export default function AnalyticsPage() {
                 </div>
 
                 {/* Action Suggestions */}
-                {latestPrediction.interpretation.action_suggestions.length > 0 && (
-                  <div className="p-4 rounded-xl bg-[#E8F5F1]/70 border border-emerald-100 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#123C32]">
-                        Saran Tindakan untuk Meningkatkan Skor
-                      </span>
-                      <Link
-                        to="/recommendations"
-                        className="text-[11px] font-bold text-[#138F78] hover:underline inline-flex items-center gap-1"
-                      >
-                        <span>Buka Pusat Rekomendasi</span>
-                        <ArrowRightIcon className="w-3 h-3" />
-                      </Link>
-                    </div>
-                    <ul className="space-y-1 text-xs text-[#123C32] list-disc list-inside">
-                      {latestPrediction.interpretation.action_suggestions.map((item, idx) => (
-                        <li key={idx} className="leading-relaxed">
-                          {item}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
+                {(() => {
+                  const factors = latestPrediction.interpretation.contributing_factors;
+                  const negativeFactors = factors.filter((f) => f.is_recorded && f.direction === 'negative');
+                  const unrecordedFactors = factors.filter((f) => !f.is_recorded);
+                  const scoreVal = latestPrediction.predicted_score;
+                  const currentLevel = scoreVal >= 80 ? 'high' : scoreVal >= 50 ? 'medium' : 'low';
 
-                {/* Transparent Category Scale Guide */}
-                <div className="space-y-2 pt-2 border-t border-slate-100">
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="text-[11px] font-bold text-[#123C32]">
-                      Panduan Kategori Interpretasi Skor (1–100)
-                    </span>
-                    <span className="text-[10px] text-text-muted">
-                      Lapisan interpretasi UX tanpa mengubah model regresi
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                    {SCORE_CATEGORIES.map((cat) => {
-                      const isCurrent = latestPrediction.interpretation?.category_key === cat.key;
-                      return (
-                        <div
-                          key={cat.key}
-                          className={`p-2 rounded-xl border text-[11px] ${
-                            isCurrent
-                              ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-300'
-                              : 'bg-slate-50/70 border-slate-200/70'
-                          }`}
-                        >
-                          <div className="font-bold text-[#123C32]">{cat.label}</div>
-                          <div className="text-[10px] font-semibold text-[#138F78]">{cat.range}</div>
+                  const scoreLevels = [
+                    {
+                      key: 'low',
+                      label: 'Skor Rendah (1–49)',
+                      sublabel: 'Rendah & Perlu Perhatian',
+                      desc: 'Artinya beberapa kebiasaan harian (kurang belajar, kurang tidur, terlalu lama main ponsel, atau stres tinggi) sedang menahan produktivitasmu dan perlu diperbaiki bertahap.',
+                      activeCls: 'bg-rose-50 border-rose-300 ring-1 ring-rose-300',
+                      badgeCls: 'text-rose-800 bg-rose-100',
+                    },
+                    {
+                      key: 'medium',
+                      label: 'Skor Sedang (50–79)',
+                      sublabel: 'Cukup & Baik',
+                      desc: 'Artinya ritme belajarmu sudah cukup berjalan, tetapi masih ada 1–2 kebiasaan yang belum optimal sehingga skor belum maksimal.',
+                      activeCls: 'bg-amber-50 border-amber-300 ring-1 ring-amber-300',
+                      badgeCls: 'text-amber-900 bg-amber-100',
+                    },
+                    {
+                      key: 'high',
+                      label: 'Skor Tinggi (80–100)',
+                      sublabel: 'Sangat Tinggi',
+                      desc: 'Artinya pola belajar, waktu tidur, kendali penggunaan ponsel, dan tingkat stres sudah seimbang serta sangat mendukung produktivitas.',
+                      activeCls: 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-300',
+                      badgeCls: 'text-emerald-900 bg-emerald-100',
+                    },
+                  ];
+
+                  return (
+                    <>
+                      {/* Where the weaknesses are */}
+                      <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-2">
+                        <span className="text-xs font-bold text-amber-950 block">
+                          Kekurangan yang Perlu Diperhatikan
+                        </span>
+                        {negativeFactors.length === 0 && unrecordedFactors.length === 0 ? (
+                          <p className="text-xs text-emerald-900 leading-relaxed">
+                            Tidak ada kekurangan menonjol — keempat kebiasaan utamamu (belajar, tidur, ponsel, dan stres) sudah berada pada kondisi yang mendukung skor.
+                          </p>
+                        ) : (
+                          <ul className="space-y-1 text-xs text-amber-950 list-disc list-inside">
+                            {negativeFactors.map((f) => (
+                              <li key={f.feature} className="leading-relaxed">
+                                <span className="font-semibold">{f.label} ({f.value_display}):</span>{' '}
+                                {f.summary}
+                              </li>
+                            ))}
+                            {unrecordedFactors.map((f) => (
+                              <li key={f.feature} className="leading-relaxed">
+                                <span className="font-semibold">{f.label}:</span> Belum dicatat hari ini, sehingga sistem masih memakai nilai rata-rata.
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
+                      {/* How to improve the score */}
+                      <div className="p-4 rounded-xl bg-[#E8F5F1]/70 border border-emerald-100 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#123C32]">
+                            Cara Meningkatkan Skor Kamu
+                          </span>
+                          <Link
+                            to="/recommendations"
+                            className="text-[11px] font-bold text-[#138F78] hover:underline inline-flex items-center gap-1"
+                          >
+                            <span>Buka Rekomendasi</span>
+                            <ArrowRightIcon className="w-3 h-3" />
+                          </Link>
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                        <ul className="space-y-1 text-xs text-[#123C32] list-disc list-inside">
+                          {latestPrediction.interpretation.action_suggestions.map((item, idx) => (
+                            <li key={idx} className="leading-relaxed">
+                              {item}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="text-[11px] text-[#526B60] pt-1 border-t border-emerald-200/60 leading-relaxed">
+                          <span className="font-semibold text-[#123C32]">Target kebiasaan ideal:</span>{' '}
+                          tambah jam belajar terstruktur, tidur 7–8 jam/malam, kurangi layar ponsel di luar belajar, dan jaga tingkat stres tetap rendah.
+                        </p>
+                      </div>
+
+                      {/* Low / Medium / High Score Guide */}
+                      <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                        <span className="text-xs font-bold text-[#123C32] block">
+                          Penjelasan Tingkat Skor: Rendah, Sedang, dan Tinggi
+                        </span>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          {scoreLevels.map((lvl) => {
+                            const isCurrent = currentLevel === lvl.key;
+                            return (
+                              <div
+                                key={lvl.key}
+                                className={`p-3.5 rounded-xl border space-y-1.5 ${
+                                  isCurrent ? lvl.activeCls : 'bg-slate-50/70 border-slate-200/80'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-bold text-[#123C32]">{lvl.label}</span>
+                                  {isCurrent && (
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${lvl.badgeCls}`}>
+                                      Skormu
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] font-semibold text-[#138F78]">{lvl.sublabel}</div>
+                                <p className="text-[11px] text-[#526B60] leading-relaxed">{lvl.desc}</p>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
+                          {SCORE_CATEGORIES.map((cat) => {
+                            const isCurrent = latestPrediction.interpretation?.category_key === cat.key;
+                            return (
+                              <div
+                                key={cat.key}
+                                className={`p-2 rounded-xl border text-[11px] ${
+                                  isCurrent
+                                    ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-300'
+                                    : 'bg-slate-50/70 border-slate-200/70'
+                                }`}
+                              >
+                                <div className="font-bold text-[#123C32]">{cat.label}</div>
+                                <div className="text-[10px] font-semibold text-[#138F78]">{cat.range}</div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             )}
 
